@@ -7,15 +7,17 @@ import org.example.backend.repository.TaskRepository;
 import org.example.backend.repository.TaskResultRepository;
 import org.example.backend.repository.WorkerRepository;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@SpringBootTest
-class TaskResultPersistenceTest {
+class TaskResultPersistenceTest extends AbstractIntegrationTest {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskResultPersistenceTest.class);
 
     @Autowired
     private TaskRepository taskRepository;
@@ -28,7 +30,6 @@ class TaskResultPersistenceTest {
 
     @Test
     void saveTaskResult() {
-
         String suffix = UUID.randomUUID().toString();
 
         Task task = new Task();
@@ -46,28 +47,20 @@ class TaskResultPersistenceTest {
         worker.setCpuCores(1);
         Worker savedWorker = workerRepository.saveAndFlush(worker);
 
-        // 3. Tạo TaskResult
-        TaskResult result =
-                new TaskResult();
-
+        TaskResult result = new TaskResult();
         result.setTask(savedTask);
         result.setWorker(savedWorker);
         result.setStatus("COMPLETED");
         result.setResult("Task executed successfully");
         result.setErrorMessage(null);
 
-        // 4. Lưu vào database
-        TaskResult savedResult =
-                taskResultRepository.save(result);
+        TaskResult savedResult = taskResultRepository.save(result);
 
-        // 5. Kiểm tra ID
         assertNotNull(savedResult.getId());
-
-        System.out.println("[TEST] TaskResult saved successfully");
-        System.out.println("[TEST] ID = " + savedResult.getId());
-        System.out.println("[TEST] TASK = " + savedResult.getTask().getTaskId());
-        System.out.println("[TEST] WORKER = " + savedResult.getWorker().getWorkerId());
-        System.out.println("[TEST] STATUS = " + savedResult.getStatus());
-        System.out.println("[TEST] RESULT = " + savedResult.getResult());
+        log.info("[TEST] TaskResult saved successfully with id: {}", savedResult.getId());
+        log.info("[TEST] TASK = {}", savedResult.getTask().getTaskId());
+        log.info("[TEST] WORKER = {}", savedResult.getWorker().getWorkerId());
+        log.info("[TEST] STATUS = {}", savedResult.getStatus());
+        log.info("[TEST] RESULT = {}", savedResult.getResult());
     }
 }

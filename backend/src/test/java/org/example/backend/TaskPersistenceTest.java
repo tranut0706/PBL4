@@ -7,15 +7,17 @@ import org.example.backend.repository.TaskAttemptRepository;
 import org.example.backend.repository.TaskRepository;
 import org.example.backend.repository.WorkerRepository;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@SpringBootTest
-class TaskAttemptPersistenceTest {
+class TaskAttemptPersistenceTest extends AbstractIntegrationTest {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskAttemptPersistenceTest.class);
 
     @Autowired
     private TaskRepository taskRepository;
@@ -28,7 +30,6 @@ class TaskAttemptPersistenceTest {
 
     @Test
     void saveTaskAttempt() {
-
         String suffix = UUID.randomUUID().toString();
 
         Task task = new Task();
@@ -46,18 +47,15 @@ class TaskAttemptPersistenceTest {
         worker.setCpuCores(1);
         Worker savedWorker = workerRepository.saveAndFlush(worker);
 
-        // 3. Tạo TaskAttempt
-        TaskAttempt attempt =
-                new TaskAttempt();
-
+        TaskAttempt attempt = new TaskAttempt();
         attempt.setTask(savedTask);
         attempt.setWorker(savedWorker);
         attempt.setAttemptNumber(2);
         attempt.setStatus("ASSIGNED");
 
-        TaskAttempt savedAttempt =
-                taskAttemptRepository.save(attempt);
+        TaskAttempt savedAttempt = taskAttemptRepository.save(attempt);
 
         assertNotNull(savedAttempt.getId());
+        log.info("[TEST] TaskAttempt saved successfully with id: {}", savedAttempt.getId());
     }
 }
