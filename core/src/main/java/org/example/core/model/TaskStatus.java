@@ -6,5 +6,6 @@ public enum TaskStatus {
     RUNNING,
     RETRYING,
     COMPLETED,
-    FAILED
+    FAILED,
+    CANCELLED
 }

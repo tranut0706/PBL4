@@ -18,10 +18,14 @@ import org.example.backend.service.SystemLogService;
 import org.example.network.connection.WorkerConnection;
 import org.example.network.protocol.Message;
 import org.example.network.protocol.MessageType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 
 public class SchedulerTaskDispatcher {
+
+    private static final Logger log = LoggerFactory.getLogger(SchedulerTaskDispatcher.class);
 
     private final TaskQueue taskQueue;
     private final WorkerRegistry workerRegistry;
@@ -78,6 +82,15 @@ public class SchedulerTaskDispatcher {
                                     Task task =
                                             taskQueue.take();
 
+                                    var dbTaskOpt = taskRepository.findByTaskId(task.getId());
+                                    if (dbTaskOpt.isPresent()) {
+                                        String dbStatus = dbTaskOpt.get().getStatus();
+                                        if ("CANCELLED".equals(dbStatus) || "FAILED".equals(dbStatus) || "COMPLETED".equals(dbStatus)) {
+                                            log.info("[DISPATCHER] Bỏ qua task {} vì trạng thái DB hiện tại là {}", task.getId(), dbStatus);
+                                            continue;
+                                        }
+                                    }
+
                                     if (assignmentRegistry.contains(task.getId())) {
                                         var existingAssignment =
                                                 assignmentRegistry.getAssignment(task.getId());
@@ -90,15 +103,9 @@ public class SchedulerTaskDispatcher {
                                                 previousWorker.decrementActiveTasks();
                                             }
                                             assignmentRegistry.remove(task.getId());
-                                            System.out.println(
-                                                    "[DISPATCHER] Đã dọn assignment cũ để giao lại task: "
-                                                            + task.getId()
-                                            );
+                                            log.info("[DISPATCHER] Đã dọn assignment cũ để giao lại task: {}", task.getId());
                                         } else {
-                                            System.out.println(
-                                                    "[DISPATCHER] Bỏ qua task đã được gán: "
-                                                            + task.getId()
-                                            );
+                                            log.info("[DISPATCHER] Bỏ qua task đã được gán: {}", task.getId());
                                             continue;
                                         }
                                     }
@@ -113,16 +120,9 @@ public class SchedulerTaskDispatcher {
                                             );
 
                                     if (worker == null) {
-
-                                        System.out.println(
-                                                "[DISPATCHER] không tìm thấy worker cho task: "
-                                                        + task.getId()
-                                        );
-
+                                        log.warn("[DISPATCHER] không tìm thấy worker cho task: {}", task.getId());
                                         taskQueue.submit(task);
-
                                         Thread.sleep(500);
-
                                         continue;
                                     }
 

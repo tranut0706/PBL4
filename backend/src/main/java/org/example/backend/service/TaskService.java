@@ -9,6 +9,8 @@ import org.example.backend.repository.TaskAttemptRepository;
 import org.example.backend.repository.TaskRepository;
 import org.example.backend.repository.TaskResultRepository;
 import org.example.core.queue.TaskQueue;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +18,8 @@ import java.util.List;
 
 @Service
 public class TaskService {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskService.class);
 
     private final TaskRepository taskRepository;
     private final TaskQueue taskQueue;
@@ -48,42 +52,55 @@ public class TaskService {
 
     public Task getTaskByTaskId(String taskId) {
         return taskRepository.findByTaskId(taskId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Task not found: " + taskId
-                        )
-                );
+                .orElse(null);
     }
 
     public List<Task> getTasksByStatus(String status) {
         return taskRepository.findByStatus(status);
     }
 
-    public Task saveTask(Task task) {
+    public List<Task> getTasksByJobId(Long jobId) {
+        return taskRepository.findByJobId(jobId);
+    }
 
-        Task savedTask =
-                taskRepository.save(task);
+    public Task updateTaskStatus(Long id, String status) {
+        Task task = taskRepository.findById(id)
+                .orElseThrow(() ->
+                        new RuntimeException("Task not found with id: " + id)
+                );
+
+        task.setStatus(status);
+
+        return taskRepository.save(task);
+    }
+
+    public Task retryTask(Long id) {
+        Task task = taskRepository.findById(id)
+                .orElseThrow(() ->
+                        new RuntimeException("Task not found with id: " + id)
+                );
+
+        task.setStatus("PENDING");
+        task.setRetryCount(0);
+
+        Task saved = taskRepository.save(task);
 
         org.example.core.model.Task coreTask =
-                TaskMapper.toCoreTask(savedTask);
+                TaskMapper.toCoreTask(saved);
 
         taskQueue.submit(coreTask);
 
-        System.out.println(
-                "[TASK SERVICE] Task saved and queued: "
-                        + savedTask.getTaskId()
-        );
-
-        return savedTask;
+        return saved;
     }
 
     @Transactional
     public void deleteTask(Long id) {
         taskRepository.findById(id).ifPresent(task -> {
+            taskQueue.remove(task.getTaskId());
             taskAttemptRepository.deleteByTask(task);
             taskResultRepository.deleteByTask(task);
             taskRepository.delete(task);
-            System.out.println("[TASK SERVICE] Deleted task and its attempts/results: " + task.getTaskId());
+            log.info("[TASK SERVICE] Deleted task and its attempts/results: {}", task.getTaskId());
         });
     }
 
@@ -95,9 +112,10 @@ public class TaskService {
         }
 
         if ("PENDING".equals(task.getStatus()) || "SCHEDULED".equals(task.getStatus())) {
-            task.setStatus("FAILED");
+            taskQueue.remove(taskId);
+            task.setStatus("CANCELLED");
             taskRepository.save(task);
-            System.out.println("[TASK SERVICE] Đã hủy task chờ: " + taskId);
+            log.info("[TASK SERVICE] Đã hủy task chờ: {}", taskId);
             return true;
         }
 
@@ -191,7 +209,7 @@ public class TaskService {
         if ("PENDING".equals(savedTask.getStatus())) {
             org.example.core.model.Task coreTask = TaskMapper.toCoreTask(savedTask);
             taskQueue.submit(coreTask);
-            System.out.println("[TASK SERVICE] Manually queued task: " + savedTask.getTaskId());
+            log.info("[TASK SERVICE] Manually queued task: {}", savedTask.getTaskId());
         }
     }
 }

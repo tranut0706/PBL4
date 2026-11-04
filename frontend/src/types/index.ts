@@ -1,5 +1,5 @@
 export type WorkerStatus = 'STARTING' | 'IDLE' | 'BUSY' | 'OFFLINE';
-export type TaskStatus = 'PENDING' | 'ASSIGNED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'RETRYING' | 'SCHEDULED';
+export type TaskStatus = 'PENDING' | 'ASSIGNED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'RETRYING' | 'SCHEDULED' | 'CANCELLED';
 export type JobStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'SCHEDULED';
 
 export interface Worker {

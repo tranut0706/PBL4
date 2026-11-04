@@ -4,6 +4,8 @@ import org.example.backend.entity.Job;
 import org.example.backend.entity.Task;
 import org.example.backend.repository.JobRepository;
 import org.example.backend.repository.TaskRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -11,6 +13,8 @@ import java.util.List;
 
 @Service
 public class JobStatusService {
+
+    private static final Logger log = LoggerFactory.getLogger(JobStatusService.class);
 
     private final JobRepository jobRepository;
     private final TaskRepository taskRepository;
@@ -38,11 +42,7 @@ public class JobStatusService {
         Job job = task.getJob();
 
         if (job == null) {
-            System.out.println(
-                    "[DB] Task "
-                            + taskId
-                            + " has no Job"
-            );
+            log.info("[DB] Task {} has no Job", taskId);
             return;
         }
 
@@ -57,13 +57,14 @@ public class JobStatusService {
                 .allMatch(t ->
                         "COMPLETED".equals(t.getStatus())
                                 || "FAILED".equals(t.getStatus())
+                                || "CANCELLED".equals(t.getStatus())
                 );
 
         boolean allCompleted = tasks.stream()
                 .allMatch(t -> "COMPLETED".equals(t.getStatus()));
 
         boolean hasFailed = tasks.stream()
-                .anyMatch(t -> "FAILED".equals(t.getStatus()));
+                .anyMatch(t -> "FAILED".equals(t.getStatus()) || "CANCELLED".equals(t.getStatus()));
 
         if (allCompleted) {
 
@@ -89,12 +90,7 @@ public class JobStatusService {
 
         jobRepository.save(job);
 
-        System.out.println(
-                "[DB] Job "
-                        + job.getJobId()
-                        + " status -> "
-                        + job.getStatus()
-        );
+        log.info("[DB] Job {} status -> {}", job.getJobId(), job.getStatus());
         
         webSocketNotificationService.notifyJobUpdate();
         webSocketNotificationService.notifyDashboardUpdate();
