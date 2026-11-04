@@ -1,0 +1,115 @@
+package org.example.backend.service;
+
+import org.example.backend.entity.Job;
+import org.example.backend.entity.Task;
+import org.example.backend.repository.JobRepository;
+import org.example.backend.repository.TaskRepository;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+public class JobStatusService {
+
+    private final JobRepository jobRepository;
+    private final TaskRepository taskRepository;
+    private final WebSocketNotificationService webSocketNotificationService;
+
+    public JobStatusService(
+            JobRepository jobRepository,
+            TaskRepository taskRepository,
+            WebSocketNotificationService webSocketNotificationService
+    ) {
+        this.jobRepository = jobRepository;
+        this.taskRepository = taskRepository;
+        this.webSocketNotificationService = webSocketNotificationService;
+    }
+
+    public void updateJobStatusByTaskId(String taskId) {
+
+        Task task = taskRepository.findByTaskId(taskId)
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "Task not found: " + taskId
+                        )
+                );
+
+        Job job = task.getJob();
+
+        if (job == null) {
+            System.out.println(
+                    "[DB] Task "
+                            + taskId
+                            + " has no Job"
+            );
+            return;
+        }
+
+        List<Task> tasks =
+                taskRepository.findByJob(job);
+
+        if (tasks.isEmpty()) {
+            return;
+        }
+
+        boolean allTerminal = tasks.stream()
+                .allMatch(t ->
+                        "COMPLETED".equals(t.getStatus())
+                                || "FAILED".equals(t.getStatus())
+                );
+
+        boolean allCompleted = tasks.stream()
+                .allMatch(t -> "COMPLETED".equals(t.getStatus()));
+
+        boolean hasFailed = tasks.stream()
+                .anyMatch(t -> "FAILED".equals(t.getStatus()));
+
+        if (allCompleted) {
+
+            job.setStatus("COMPLETED");
+
+            job.setCompletedAt(
+                    LocalDateTime.now()
+            );
+
+        } else if (allTerminal && hasFailed) {
+
+            job.setStatus("FAILED");
+
+            job.setCompletedAt(
+                    LocalDateTime.now()
+            );
+
+        } else {
+
+            job.setStatus("RUNNING");
+            job.setCompletedAt(null);
+        }
+
+        jobRepository.save(job);
+
+        System.out.println(
+                "[DB] Job "
+                        + job.getJobId()
+                        + " status -> "
+                        + job.getStatus()
+        );
+        
+        webSocketNotificationService.notifyJobUpdate();
+        webSocketNotificationService.notifyDashboardUpdate();
+    }
+
+    public void reconcileRunningJobs() {
+        for (Job job : jobRepository.findAll()) {
+            List<Task> tasks = taskRepository.findByJob(job);
+            if (!tasks.isEmpty()
+                    && (!"COMPLETED".equals(job.getStatus())
+                    || tasks.stream().anyMatch(task ->
+                    !"COMPLETED".equals(task.getStatus())
+                            && !"FAILED".equals(task.getStatus())))) {
+                updateJobStatusByTaskId(tasks.get(0).getTaskId());
+            }
+        }
+    }
+}

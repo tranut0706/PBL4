@@ -1,0 +1,127 @@
+import { useState, useEffect } from "react";
+import { motion } from 'framer-motion';
+import { Network, Settings2, Zap, Server } from 'lucide-react';
+import { useWorkers, useStrategy, useUpdateStrategy } from '@/hooks/useDashboard';
+
+const strategies = ['Round Robin', 'Network Round Robin', 'Least Connection', 'Weighted Round Robin', 'Dynamic Score'];
+
+export default function LoadBalancingPage() {
+  const { data: workers } = useWorkers();
+  const { data: serverStrategy } = useStrategy();
+  const updateStrategyMutation = useUpdateStrategy();
+  
+  const [strategy, setStrategy] = useState('Dynamic Score');
+  
+  // Sync state with server
+  useEffect(() => {
+    if (serverStrategy) {
+      setStrategy(serverStrategy);
+    }
+  }, [serverStrategy]);
+
+  const handleStrategyChange = (newStrategy: string) => {
+    setStrategy(newStrategy);
+    updateStrategyMutation.mutate(newStrategy);
+  };
+
+  const activeWorkers = (workers ?? [])
+    .filter(worker => worker.status !== 'OFFLINE')
+    .sort((left, right) => {
+      const statusOrder: Record<string, number> = { BUSY: 0, IDLE: 1, STARTING: 2, OFFLINE: 3 };
+      return statusOrder[left.status] - statusOrder[right.status];
+    });
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight text-white">Load Balancing</h2>
+        <p className="text-gray-400 mt-1">Configure routing strategies and monitor traffic distribution.</p>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-3">
+        <div className="md:col-span-1 glass-card rounded-xl p-6 h-fit">
+          <div className="flex items-center gap-2 mb-6">
+            <Settings2 size={20} className="text-blue-500" />
+            <h3 className="font-bold text-white">Algorithm Setup</h3>
+          </div>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-gray-400">Current Strategy</label>
+              <div className="space-y-2">
+                {strategies.map(s => (
+                  <button key={s} 
+                    onClick={() => handleStrategyChange(s)}
+                    disabled={updateStrategyMutation.isPending}
+                    className={`w-full flex items-center justify-between p-3 rounded-lg border transition-all ${
+                      strategy === s ? 'border-blue-500 bg-blue-500/10 text-white' : 'border-white/10 bg-black/20 hover:border-white/20 text-gray-400'
+                    } ${updateStrategyMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <span className="font-medium text-sm">{s}</span>
+                    {strategy === s && <div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)]"></div>}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="p-4 bg-black/40 border border-white/10 rounded-lg mt-4">
+              <h4 className="text-sm font-medium mb-2 text-white flex items-center gap-2">
+                <Zap size={14} className="text-yellow-500" /> Details
+              </h4>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                {strategy === 'Dynamic Score' 
+                  ? 'Calculates real-time scores based on CPU, Memory, Latency, and Task load to pick optimal nodes.'
+                  : 'Distributes tasks sequentially according to the selected basic algorithm.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="md:col-span-2 glass-card rounded-xl p-6">
+          <div className="flex items-center gap-2 mb-6">
+            <Network size={20} className="text-purple-500" />
+            <h3 className="font-bold text-white">Current Distribution</h3>
+          </div>
+          
+          <div className="space-y-4">
+            {activeWorkers.map(worker => {
+              const percentage = worker.status === 'OFFLINE'
+                ? 0
+                : Math.min(100, Math.max(0, worker.cpuUsage ?? 0));
+              
+              return (
+                <div key={worker.id} className="p-4 bg-black/20 border border-white/5 rounded-xl">
+                  <div className="flex justify-between items-center mb-2">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-2 h-2 rounded-full ${worker.status === 'BUSY' ? 'bg-blue-500' : worker.status === 'IDLE' ? 'bg-green-500' : 'bg-gray-500'}`}></div>
+                      <span className="font-medium text-white flex items-center gap-2">
+                        <Server size={14} className="text-gray-400"/>
+                        {worker.workerId}
+                      </span>
+                    </div>
+                    <span className="text-sm text-gray-400">Weight: {worker.weight}</span>
+                  </div>
+                  
+                  <div className="flex items-center gap-4">
+                    <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
+                      <motion.div 
+                        initial={{ width: 0 }}
+                        animate={{ width: `${percentage}%` }}
+                        transition={{ duration: 1 }}
+                        className={`h-full ${worker.status === 'OFFLINE' ? 'bg-gray-600' : 'bg-purple-500'}`}
+                      />
+                    </div>
+                    <span className="text-sm font-medium w-12 text-right text-purple-400">{percentage.toFixed(1)}%</span>
+                  </div>
+                </div>
+              );
+            })}
+            {activeWorkers.length === 0 && (
+              <p className="text-sm text-gray-500 text-center py-8">
+                No active workers connected.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
