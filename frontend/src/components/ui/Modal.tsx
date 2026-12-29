@@ -33,18 +33,18 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-[#0f1219] border border-white/10 rounded-xl shadow-2xl z-50 overflow-hidden"
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden"
           >
-            <div className="flex items-center justify-between p-4 border-b border-white/10">
-              <h2 className="text-lg font-medium text-white">{title}</h2>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
+              <h2 className="text-lg font-bold text-slate-900">{title}</h2>
               <button
                 onClick={onClose}
-                className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
               >
                 <X size={18} />
               </button>
             </div>
-            <div className="p-4">{children}</div>
+            <div className="p-6">{children}</div>
           </motion.div>
         </>
       )}

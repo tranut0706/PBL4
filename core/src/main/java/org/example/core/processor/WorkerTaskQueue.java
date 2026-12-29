@@ -16,7 +16,7 @@ public class WorkerTaskQueue {
     public void submit(Task task) {
         queue.offer(task);
         System.out.println(
-                "[WORKER QUEUE] đã thêm task: "
+                "[WORKER QUEUE] Added task: "
                         + task.getId()
         );
     }

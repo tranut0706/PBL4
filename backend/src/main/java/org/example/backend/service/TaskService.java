@@ -47,20 +47,48 @@ public class TaskService {
     }
 
     public List<Task> getAllTasks() {
-        return taskRepository.findAll();
+        List<Task> tasks = taskRepository.findAllByOrderByCreatedAtDesc();
+        for (Task task : tasks) {
+            populateWorkerId(task);
+        }
+        return tasks;
     }
 
     public Task getTaskByTaskId(String taskId) {
-        return taskRepository.findByTaskId(taskId)
+        Task task = taskRepository.findByTaskId(taskId)
                 .orElse(null);
+        if (task != null) {
+            populateWorkerId(task);
+        }
+        return task;
     }
 
     public List<Task> getTasksByStatus(String status) {
-        return taskRepository.findByStatus(status);
+        List<Task> tasks = taskRepository.findByStatus(status);
+        for (Task task : tasks) {
+            populateWorkerId(task);
+        }
+        return tasks;
     }
 
     public List<Task> getTasksByJobId(Long jobId) {
-        return taskRepository.findByJobId(jobId);
+        List<Task> tasks = taskRepository.findByJob_Id(jobId);
+        for (Task task : tasks) {
+            populateWorkerId(task);
+        }
+        return tasks;
+    }
+
+    private void populateWorkerId(Task task) {
+        try {
+            taskAttemptRepository.findTopByTaskOrderByAttemptNumberDesc(task)
+                    .ifPresent(attempt -> {
+                        if (attempt.getWorker() != null) {
+                            task.setWorkerId(attempt.getWorker().getWorkerId());
+                        }
+                    });
+        } catch (Exception ignored) {
+        }
     }
 
     public Task updateTaskStatus(Long id, String status) {
@@ -115,7 +143,7 @@ public class TaskService {
             taskQueue.remove(taskId);
             task.setStatus("CANCELLED");
             taskRepository.save(task);
-            log.info("[TASK SERVICE] Đã hủy task chờ: {}", taskId);
+            log.info("[TASK SERVICE] Cancelled pending task: {}", taskId);
             return true;
         }
 
@@ -195,12 +223,11 @@ public class TaskService {
     }
 
     private String generateTaskId() {
+        long index = taskRepository.count() + 1;
         String taskId;
         do {
-            taskId = "TASK-" + java.time.format.DateTimeFormatter
-                    .ofPattern("yyyyMMdd-HHmmss")
-                    .format(java.time.LocalDateTime.now())
-                    + "-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            taskId = "TASK-" + index;
+            index++;
         } while (taskRepository.findByTaskId(taskId).isPresent());
         return taskId;
     }

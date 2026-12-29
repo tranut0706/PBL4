@@ -37,6 +37,12 @@ public class Worker {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Column(name = "approved")
+    private Boolean approved = true;
+
+    @Column(name = "rejected", nullable = false)
+    private Boolean rejected = false;
+
     public Worker() {
     }
 
@@ -76,6 +82,18 @@ public class Worker {
         return updatedAt;
     }
 
+    public Boolean getApproved() {
+        return approved;
+    }
+
+    public Boolean getRejected() { return rejected; }
+
+    public void setRejected(Boolean rejected) { this.rejected = rejected; }
+
+    public void setApproved(Boolean approved) {
+        this.approved = approved;
+    }
+
     public void setWorkerId(String workerId) {
         this.workerId = workerId;
     }
@@ -112,6 +130,12 @@ public class Worker {
         LocalDateTime now = LocalDateTime.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.approved == null) {
+            this.approved = true;
+        }
+        if (this.rejected == null) {
+            this.rejected = false;
+        }
     }
 
     @PreUpdate

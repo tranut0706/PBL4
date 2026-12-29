@@ -24,6 +24,7 @@ public class StrategyManager {
     public void setStrategy(String name) {
         if ("Round Robin".equals(name) || "Network Round Robin".equals(name)) {
             strategy.set(new NetworkRoundRobinStrategy());
+            name = "Round Robin";
         } else if ("Least Connection".equals(name)) {
             strategy.set(new LeastConnectionStrategy());
         } else if ("Weighted Round Robin".equals(name)) {

@@ -24,7 +24,7 @@ public class TaskProcessor {
     public void process(Task task) {
 
         System.out.println(
-                "[PROCESSOR] Bắt đầu xử lý task: "
+                "[PROCESSOR] Starting task: "
                         + task.getId()
                         + " (timeout=" + task.getTimeoutSeconds() + "s)"
         );
@@ -44,7 +44,7 @@ public class TaskProcessor {
                 throw new RuntimeException("FORCED_TEST_FAILURE");
             } else {
                 Thread.sleep(3000);
-                return "{\"result\": \"không biết loại task\"}";
+                return "{\"result\": \"unknown task type\"}";
             }
         });
 
@@ -56,7 +56,7 @@ public class TaskProcessor {
             );
 
             System.out.println(
-                    "[PROCESSOR] hoàn thành task: "
+                    "[PROCESSOR] Completed task: "
                             + task.getId()
             );
 
@@ -65,21 +65,21 @@ public class TaskProcessor {
         } catch (TimeoutException e) {
             future.cancel(true);
             task.setStatus(TaskStatus.FAILED);
-            System.out.println("[PROCESSOR] Task " + task.getId() + " bị TIMEOUT sau " + timeoutSeconds + "s");
-            listener.onFailed(task, "EXECUTION_TIMEOUT: Quá thời gian quy định (" + timeoutSeconds + "s)");
+            System.out.println("[PROCESSOR] Task " + task.getId() + " TIMED OUT after " + timeoutSeconds + "s");
+            listener.onFailed(task, "EXECUTION_TIMEOUT: Exceeded timeout (" + timeoutSeconds + "s)");
 
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
             task.setStatus(TaskStatus.FAILED);
-            System.out.println("[PROCESSOR] Task " + task.getId() + " bị HỦY/INTERRUPTED");
+            System.out.println("[PROCESSOR] Task " + task.getId() + " CANCELLED/INTERRUPTED");
             listener.onFailed(task, "TASK_CANCELLED_BY_USER");
 
         } catch (ExecutionException e) {
             task.setStatus(TaskStatus.FAILED);
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             String errorMsg = cause.getMessage() != null ? cause.getMessage() : cause.toString();
-            System.out.println("[PROCESSOR] Task " + task.getId() + " thất bại: " + errorMsg);
+            System.out.println("[PROCESSOR] Task " + task.getId() + " failed: " + errorMsg);
             listener.onFailed(task, "EXECUTION_ERROR: " + errorMsg);
 
         } catch (Exception e) {

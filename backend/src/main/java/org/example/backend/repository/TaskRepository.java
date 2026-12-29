@@ -13,7 +13,11 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     boolean existsByTaskId(String taskId);
 
+    List<Task> findAllByOrderByCreatedAtDesc();
+
     List<Task> findByJob(Job job);
+
+    List<Task> findByJob_Id(Long jobId);
 
     List<Task> findByStatus(String status);
 

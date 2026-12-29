@@ -9,9 +9,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public class WorkerRegistry {
 
     private final Map<String, WorkerInfo> workers;
+    private final long workerTimeoutMillis;
 
     public WorkerRegistry() {
-        workers = new ConcurrentHashMap<>();
+        this(WorkerInfo.DEFAULT_HEALTH_TIMEOUT_MS);
+    }
+
+    public WorkerRegistry(long workerTimeoutMillis) {
+        this.workers = new ConcurrentHashMap<>();
+        this.workerTimeoutMillis = workerTimeoutMillis > 0
+                ? workerTimeoutMillis
+                : WorkerInfo.DEFAULT_HEALTH_TIMEOUT_MS;
     }
 
     public void register(
@@ -25,6 +33,7 @@ public class WorkerRegistry {
                         connection,
                         weight
                 );
+        worker.setHealthTimeoutMillis(workerTimeoutMillis);
 
         workers.put(
                 workerId,
@@ -32,7 +41,7 @@ public class WorkerRegistry {
         );
 
         System.out.println(
-                "[REGISTRY] Worker đã được đăng ký: "
+                "[REGISTRY] Worker registered: "
                         + workerId
                         + " weight="
                         + weight
@@ -45,7 +54,7 @@ public class WorkerRegistry {
         workers.remove(workerId);
 
         System.out.println(
-                "[REGISTRY] Worker đã được xóa: "
+                "[REGISTRY] Worker removed: "
                         + workerId
         );
     }

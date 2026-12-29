@@ -4,6 +4,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { CardSkeleton } from '@/components/ui/LoadingState';
 import { getRelativeTime } from '@/utils';
 import type { Worker } from '@/types';
+import { Server, Cpu, MemoryStick } from 'lucide-react';
 
 interface WorkerOverviewProps {
   workers: Worker[] | undefined;
@@ -20,7 +21,7 @@ export function WorkerOverview({ workers, isLoading }: WorkerOverviewProps) {
   if (isLoading || !workers) {
     return (
       <div className="space-y-4">
-        <h2 className="text-lg font-semibold text-white">Worker Overview</h2>
+        <h2 className="text-base font-bold text-slate-900">Tổng quan Worker (Worker Overview)</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <CardSkeleton key={i} />
@@ -30,36 +31,61 @@ export function WorkerOverview({ workers, isLoading }: WorkerOverviewProps) {
     );
   }
 
+  // Ưu tiên hiển thị worker đang hoạt động lên đầu
+  const sortedWorkers = [...(workers ?? [])].sort((a, b) => {
+    const isOfflineA = a.status === 'OFFLINE';
+    const isOfflineB = b.status === 'OFFLINE';
+    if (isOfflineA !== isOfflineB) return isOfflineA ? 1 : -1;
+    return a.workerId.localeCompare(b.workerId);
+  });
+
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold text-white">Worker Overview</h2>
+      <div className="flex justify-between items-center">
+        <h2 className="text-base font-bold text-slate-900">Tổng quan Worker (Worker Overview)</h2>
+        <span className="text-xs text-slate-500 font-medium">
+          {sortedWorkers.filter(w => w.status !== 'OFFLINE').length} / {sortedWorkers.length} Đang hoạt động
+        </span>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {workers.map((worker, index) => {
+        {sortedWorkers.map((worker, index) => {
           const isOffline = worker.status === 'OFFLINE';
-          const cpuUsage = isOffline ? 0 : worker.cpuUsage;
-          const memoryUsage = isOffline ? 0 : worker.memoryUsage;
+          const cpuUsage = Number((isOffline ? 0 : worker.cpuUsage) ?? 0);
+          const memoryUsage = Number((isOffline ? 0 : worker.memoryUsage) ?? 0);
 
           return (
             <motion.div
               key={worker.workerId}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
-              whileHover={{ y: -4, transition: { duration: 0.2 } }}
-              className={`glass-card rounded-xl p-5 ${
-                isOffline ? 'opacity-50' : ''
+              transition={{ delay: index * 0.04 }}
+              whileHover={{ y: -3, transition: { duration: 0.15 } }}
+              className={`p-5 rounded-xl border transition-all ${
+                isOffline 
+                  ? 'bg-slate-50/60 border-slate-200 opacity-60' 
+                  : 'bg-white border-slate-200 shadow-sm hover:border-blue-400/80 hover:shadow-md'
               }`}
             >
               <div className="flex justify-between items-center mb-4">
-                <h3 className="font-medium text-white">{worker.workerId}</h3>
+                <div className="flex items-center gap-2">
+                  <div className={`p-1.5 rounded-lg ${isOffline ? 'bg-slate-100 text-slate-400' : 'bg-blue-50 text-blue-600'}`}>
+                    <Server size={16} />
+                  </div>
+                  <h3 className={`font-bold text-sm ${isOffline ? 'text-slate-600' : 'text-slate-900'}`}>{worker.workerId}</h3>
+                </div>
                 <StatusBadge status={worker.status} size="sm" />
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-gray-400">CPU ({worker.cpuCores} cores)</span>
-                    <span className="text-gray-300 font-medium">{cpuUsage.toFixed(1)}%</span>
+                  <div className="flex justify-between text-xs mb-1.5 font-medium">
+                    <span className="text-slate-500 flex items-center gap-1">
+                      <Cpu size={12} className="text-slate-400" /> CPU ({worker.cpuCores} cores)
+                    </span>
+                    <span className={isOffline ? "text-slate-400 font-semibold" : "text-slate-800 font-semibold"}>
+                      {cpuUsage.toFixed(1)}%
+                    </span>
                   </div>
                   <ProgressBar
                     value={cpuUsage}
@@ -68,9 +94,13 @@ export function WorkerOverview({ workers, isLoading }: WorkerOverviewProps) {
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-gray-400">Memory</span>
-                    <span className="text-gray-300 font-medium">{memoryUsage.toFixed(1)}%</span>
+                  <div className="flex justify-between text-xs mb-1.5 font-medium">
+                    <span className="text-slate-500 flex items-center gap-1">
+                      <MemoryStick size={12} className="text-slate-400" /> RAM
+                    </span>
+                    <span className={isOffline ? "text-slate-400 font-semibold" : "text-slate-800 font-semibold"}>
+                      {memoryUsage.toFixed(1)}%
+                    </span>
                   </div>
                   <ProgressBar
                     value={memoryUsage}
@@ -78,13 +108,13 @@ export function WorkerOverview({ workers, isLoading }: WorkerOverviewProps) {
                   />
                 </div>
 
-                <div className="pt-3 flex justify-between items-center text-xs text-gray-400 border-t border-white/5">
+                <div className="pt-3 flex justify-between items-center text-xs text-slate-500 border-t border-slate-100 font-medium">
                   {isOffline ? (
-                    <span className="text-red-400/70">Last seen: {getRelativeTime(worker.updatedAt)}</span>
+                    <span className="text-rose-500/80 text-[11px]">Hoạt động cuối: {getRelativeTime(worker.updatedAt)}</span>
                   ) : (
                     <>
-                      <span>Weight: <span className="text-white font-medium">{worker.weight}</span></span>
-                      <span>Cores: <span className="text-white font-medium">{worker.cpuCores}</span></span>
+                      <span>Trọng số: <span className="text-slate-800 font-bold">{worker.weight}</span></span>
+                      <span>Cores: <span className="text-slate-800 font-bold">{worker.cpuCores}</span></span>
                     </>
                   )}
                 </div>

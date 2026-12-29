@@ -5,8 +5,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,7 +33,7 @@ public class TaskQueue {
             return;
         }
 
-        log.info("[QUEUE] Task đã được thêm vào hàng đợi: {}", task.getId());
+        log.info("[QUEUE] Task added to queue: {}", task.getId());
     }
 
     public Task take() throws InterruptedException {
@@ -51,7 +49,7 @@ public class TaskQueue {
         queuedTaskIds.remove(taskId);
         boolean removedFromQueue = queue.removeIf(task -> taskId.equals(task.getId()));
         if (removedFromQueue) {
-            log.info("[QUEUE] Task đã được xóa khỏi hàng đợi: {}", taskId);
+            log.info("[QUEUE] Task removed from queue: {}", taskId);
         }
         return removedFromQueue;
     }
@@ -65,12 +63,5 @@ public class TaskQueue {
             return false;
         }
         return queuedTaskIds.contains(taskId) || queue.stream().anyMatch(task -> taskId.equals(task.getId()));
-    }
-
-    public List<Task> drainTasks() {
-        List<Task> tasks = new ArrayList<>();
-        queue.drainTo(tasks);
-        tasks.forEach(task -> queuedTaskIds.remove(task.getId()));
-        return tasks;
     }
 }

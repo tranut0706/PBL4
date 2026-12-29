@@ -13,7 +13,9 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.net.Socket;
+import java.util.Base64;
 
 public class WorkerClient {
 
@@ -61,7 +63,7 @@ public class WorkerClient {
                 new WorkerTaskQueue();
 
         int threadCount = concurrency > 0 ? concurrency : Math.max(2, Runtime.getRuntime().availableProcessors());
-        System.out.println("[WORKER] Cấu hình Thread Pool: " + threadCount + " workers/threads");
+        System.out.println("[WORKER] Thread Pool configured: " + threadCount + " workers/threads");
 
         this.executor =
                 new WorkerTaskExecutor(
@@ -119,13 +121,6 @@ public class WorkerClient {
                         port
                 );
 
-        System.out.println(
-                "[WORKER] đã kết nối đến Scheduler tại "
-                        + host
-                        + ":"
-                        + port
-        );
-
         reader =
                 new BufferedReader(
                         new InputStreamReader(
@@ -139,9 +134,20 @@ public class WorkerClient {
                         true
                 );
 
+        forwardLog("[WORKER] ID: " + workerId);
+        forwardLog("[WORKER] Weight: " + weight);
+        forwardLog("[WORKER] Scheduler Host: " + host);
+        forwardLog("[WORKER] Scheduler Port: " + port);
+        forwardLog("[WORKER] Concurrency (CPU Cores): " + executor.getNumberOfThreads());
+        forwardLog("[WORKER] Connecting to Scheduler at " + host + ":" + port + "...");
+        forwardLog("[WORKER] Thread Pool configured: " + executor.getNumberOfThreads() + " workers/threads");
+        forwardLog("[WORKER] Connected to Scheduler at " + host + ":" + port);
+
         dispatcher.start();
 
         register();
+
+        reportLog("[WORKER] Listening for messages from Scheduler...");
 
         heartbeatService =
                 new WorkerHeartbeatService(
@@ -191,10 +197,6 @@ public class WorkerClient {
     private void listen()
             throws IOException {
 
-        System.out.println(
-                "[WORKER] đang lắng nghe các tin nhắn từ Scheduler..."
-        );
-
         while (true) {
 
             String raw =
@@ -204,7 +206,7 @@ public class WorkerClient {
             if (raw == null) {
 
                 System.out.println(
-                        "[WORKER] Kết nối đến Scheduler đã bị đóng. Đang thử kết nối lại..."
+                        "[WORKER] Connection to Scheduler closed. Reconnecting..."
                 );
 
                 shutdown();
@@ -216,10 +218,9 @@ public class WorkerClient {
                     Message.parse(raw);
 
 
-            System.out.println(
-                    "[WORKER ← SCHEDULER] "
-                            + message
-            );
+            if (message.getType() != MessageType.HEARTBEAT_ACK) {
+                reportLog("[WORKER ← SCHEDULER] " + message);
+            }
 
             handleMessage(message);
         }
@@ -232,11 +233,27 @@ public class WorkerClient {
         switch (message.getType()) {
 
             case REGISTER_ACK -> {
+                boolean approved = message.getData().length > 1 && Boolean.parseBoolean(message.getData(1));
+                boolean rejected = message.getData().length > 2 && Boolean.parseBoolean(message.getData(2));
+                if (approved) {
+                    reportLog("[WORKER] Registered successfully and approved by Admin: " + workerId);
+                } else if (rejected) {
+                    reportLog("[WORKER] Connected but rejected by Admin: " + workerId);
+                } else {
+                    reportLog("[WORKER] Registered successfully; waiting for Admin approval: " + workerId);
+                }
+            }
 
-                System.out.println(
-                        "[WORKER] đã đăng ký thành công với ID: "
-                                + workerId
-                );
+            case APPROVAL_STATUS -> {
+                boolean approved = message.getData().length > 0 && Boolean.parseBoolean(message.getData(0));
+                boolean rejected = message.getData().length > 1 && Boolean.parseBoolean(message.getData(1));
+                if (approved) {
+                    reportLog("[WORKER] Admin approved Worker: " + workerId);
+                } else if (rejected) {
+                    reportLog("[WORKER] Admin rejected Worker: " + workerId);
+                } else {
+                    reportLog("[WORKER] Admin unapproved Worker; waiting for approval: " + workerId);
+                }
             }
 
             case TASK -> {
@@ -246,21 +263,18 @@ public class WorkerClient {
 
             case CANCEL_TASK -> {
                 String taskId = message.getData(0);
-                System.out.println("[WORKER] Nhận lệnh CANCEL_TASK cho task: " + taskId);
+                System.out.println("[WORKER] Received CANCEL_TASK for task: " + taskId);
                 executor.cancelTask(taskId);
             }
 
             case HEARTBEAT_ACK -> {
-
-                System.out.println(
-                        "[WORKER] Heartbeat ACK"
-                );
+                // Heartbeat ACK is still handled by the protocol, but not logged.
             }
 
             default -> {
 
                 System.out.println(
-                        "[WORKER] Không biết loại tin nhắn: "
+                        "[WORKER] Unknown message type: "
                                 + message
                 );
             }
@@ -289,7 +303,7 @@ public class WorkerClient {
         }
 
         System.out.println(
-                "[WORKER] Task đã nhận: "
+                "[WORKER] Task received: "
                         + taskId
                         + " (timeout=" + timeoutSeconds + "s)"
         );
@@ -311,14 +325,14 @@ public class WorkerClient {
 
 
         System.out.println(
-                "[WORKER] ACK đã gửi cho task: "
+                "[WORKER] ACK sent for task: "
                         + taskId
         );
 
         taskQueue.submit(task);
 
         System.out.println(
-                "[WORKER] Task đã được thêm vào hàng đợi: "
+                "[WORKER] Task added to queue: "
                         + taskId
         );
     }
@@ -330,7 +344,7 @@ public class WorkerClient {
                 socket.isClosed()) {
 
             System.out.println(
-                    "[WORKER] Không thể gửi tin nhắn, kết nối đến Scheduler đã bị đóng: "
+                    "[WORKER] Cannot send message, connection to Scheduler is closed: "
                             + message
             );
 
@@ -345,18 +359,29 @@ public class WorkerClient {
 
             writer.flush();
 
-            System.out.println(
-                    "[WORKER → SCHEDULER] "
-                            + message
-            );
+            if (message.getType() != MessageType.WORKER_LOG && message.getType() != MessageType.HEARTBEAT) {
+                reportLog("[WORKER → SCHEDULER] " + message);
+            }
 
         } catch (Exception e) {
 
             System.out.println(
-                    "[WORKER] đã xảy ra lỗi khi gửi tin nhắn: "
+                    "[WORKER] Error sending message: "
                             + e.getMessage()
             );
         }
+    }
+
+    private synchronized void reportLog(String line) {
+        System.out.println(line);
+        forwardLog(line);
+    }
+
+    private synchronized void forwardLog(String line) {
+        if (writer == null || socket == null || socket.isClosed()) return;
+        String encoded = Base64.getEncoder().encodeToString(line.getBytes(StandardCharsets.UTF_8));
+        writer.println(new Message(MessageType.WORKER_LOG, workerId, encoded).serialize());
+        writer.flush();
     }
     public void shutdown() {
 

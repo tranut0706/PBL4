@@ -24,4 +24,10 @@ public class LogController {
         }
         return ResponseEntity.ok(systemLogService.getRecentLogs());
     }
+
+    @DeleteMapping
+    public ResponseEntity<Void> clearLogs() {
+        systemLogService.clearLogs();
+        return ResponseEntity.noContent().build();
+    }
 }

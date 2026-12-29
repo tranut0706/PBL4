@@ -4,6 +4,8 @@ import org.example.network.protocol.Message;
 
 import java.io.*;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 public class WorkerConnection {
 
@@ -12,6 +14,8 @@ public class WorkerConnection {
     private final PrintWriter writer;
 
     private String workerId;
+    private Consumer<Message> receiveObserver = message -> {};
+    private Consumer<Message> sendObserver = message -> {};
 
     public WorkerConnection(
             Socket socket,
@@ -24,13 +28,17 @@ public class WorkerConnection {
         this.reader =
                 new BufferedReader(
                         new InputStreamReader(
-                                socket.getInputStream()
+                                socket.getInputStream(),
+                                StandardCharsets.UTF_8
                         )
                 );
 
         this.writer =
                 new PrintWriter(
-                        socket.getOutputStream(),
+                        new OutputStreamWriter(
+                                socket.getOutputStream(),
+                                StandardCharsets.UTF_8
+                        ),
                         true
                 );
     }
@@ -43,6 +51,11 @@ public class WorkerConnection {
         this.workerId = workerId;
     }
 
+    public void setMessageObservers(Consumer<Message> receiveObserver, Consumer<Message> sendObserver) {
+        this.receiveObserver = receiveObserver != null ? receiveObserver : message -> {};
+        this.sendObserver = sendObserver != null ? sendObserver : message -> {};
+    }
+
     public synchronized void send(
             Message message
     ) {
@@ -52,13 +65,21 @@ public class WorkerConnection {
         );
 
         writer.flush();
+        if (writer.checkError()) {
+            throw new UncheckedIOException(
+                    new IOException("Failed to send message to worker " + workerId)
+            );
+        }
+        sendObserver.accept(message);
 
-        System.out.println(
-                "[SEND -> "
-                        + workerId
-                        + "] "
-                        + message
-        );
+        if (message.getType() != org.example.network.protocol.MessageType.HEARTBEAT_ACK) {
+            System.out.println(
+                    "[SEND -> "
+                            + workerId
+                            + "] "
+                            + message
+            );
+        }
     }
 
     public Message receive()
@@ -71,14 +92,17 @@ public class WorkerConnection {
             return null;
         }
 
-        System.out.println(
-                "[RECEIVE <- "
-                        + workerId
-                        + "] "
-                        + raw
-        );
-
-        return Message.parse(raw);
+        Message message = Message.parse(raw);
+        if (message.getType() != org.example.network.protocol.MessageType.HEARTBEAT) {
+            System.out.println(
+                    "[RECEIVE <- "
+                            + workerId
+                            + "] "
+                            + raw
+            );
+        }
+        receiveObserver.accept(message);
+        return message;
     }
 
     public void close()

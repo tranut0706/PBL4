@@ -11,4 +11,5 @@ public interface SystemLogRepository extends JpaRepository<SystemLog, Long> {
     List<SystemLog> findTop200ByOrderByTimestampDesc();
     List<SystemLog> findByLevelOrderByTimestampDesc(String level);
     List<SystemLog> findBySourceOrderByTimestampDesc(String source);
+    List<SystemLog> findByMessageContainingIgnoreCaseOrderByTimestampDesc(String keyword);
 }

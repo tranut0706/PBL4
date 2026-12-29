@@ -14,4 +14,8 @@ export const taskAttemptApi = {
     const { data } = await apiClient.get<TaskAttempt[]>(`/task-attempts/task/${taskId}`);
     return data;
   },
+  getAttemptsByWorkerId: async (workerId: string): Promise<TaskAttempt[]> => {
+    const { data } = await apiClient.get<TaskAttempt[]>(`/task-attempts/worker/${workerId}`);
+    return data;
+  },
 };

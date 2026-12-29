@@ -39,4 +39,9 @@ public class SystemLogService {
     public List<SystemLog> getLogsByLevel(String level) {
         return systemLogRepository.findByLevelOrderByTimestampDesc(level);
     }
+
+    public void clearLogs() {
+        systemLogRepository.deleteAll();
+        webSocketNotificationService.notifyLogUpdate();
+    }
 }

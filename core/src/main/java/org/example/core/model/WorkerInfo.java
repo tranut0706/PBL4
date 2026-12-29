@@ -20,6 +20,10 @@ public class WorkerInfo {
     private volatile double cpuUsage;
     private volatile double memoryUsage;
     private volatile int cpuCores;
+    private volatile boolean approved = false;
+    private volatile long healthTimeoutMillis = DEFAULT_HEALTH_TIMEOUT_MS;
+
+    public static final long DEFAULT_HEALTH_TIMEOUT_MS = 5_000L;
 
     public WorkerInfo(
             String workerId,
@@ -152,10 +156,29 @@ public class WorkerInfo {
         return elapsed <= timeoutMillis;
     }
 
+    public boolean isApproved() {
+        return approved;
+    }
+
+    public void setApproved(boolean approved) {
+        this.approved = approved;
+    }
+
+    public long getHealthTimeoutMillis() {
+        return healthTimeoutMillis;
+    }
+
+    public void setHealthTimeoutMillis(long healthTimeoutMillis) {
+        if (healthTimeoutMillis > 0) {
+            this.healthTimeoutMillis = healthTimeoutMillis;
+        }
+    }
+
     public boolean isSelectable() {
-        return status != WorkerStatus.OFFLINE
+        return approved
+                && status != WorkerStatus.OFFLINE
                 && status != WorkerStatus.STARTING
-                && isHealthy(15_000);
+                && isHealthy(healthTimeoutMillis);
     }
 
     public double calculateScore() {

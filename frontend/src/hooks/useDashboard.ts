@@ -77,6 +77,16 @@ export function useLogs() {
   });
 }
 
+export function useClearLogs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: logApi.clearLogs,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['logs'] });
+    },
+  });
+}
+
 export function useTaskAttempts(taskId?: string) {
   return useQuery({
     queryKey: ['taskAttempts', taskId],
@@ -197,5 +207,14 @@ export function useTaskMetrics() {
     queryKey: ['taskMetrics'],
     queryFn: metricsApi.getTaskMetrics,
     refetchInterval: 5000,
+  });
+}
+
+export function useWorkerAttempts(workerId?: string) {
+  return useQuery({
+    queryKey: ['workerAttempts', workerId],
+    queryFn: () => workerId ? taskAttemptApi.getAttemptsByWorkerId(workerId) : Promise.reject('No worker ID'),
+    enabled: !!workerId,
+    refetchInterval: 3000,
   });
 }

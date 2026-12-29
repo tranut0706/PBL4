@@ -19,13 +19,15 @@ export function formatDuration(ms: number): string {
 }
 
 function parseBackendDate(dateStr: string): Date {
-  // Backend LocalDateTime values are persisted in UTC without an offset.
-  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(dateStr);
-  return new Date(hasTimezone ? dateStr : `${dateStr}Z`);
+  if (!dateStr) return new Date();
+  const normalized = dateStr.includes(' ') ? dateStr.replace(' ', 'T') : dateStr;
+  return new Date(normalized);
 }
 
 export function formatDateTime(dateStr: string): string {
+  if (!dateStr) return '-';
   const date = parseBackendDate(dateStr);
+  if (isNaN(date.getTime())) return '-';
   return date.toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -36,7 +38,9 @@ export function formatDateTime(dateStr: string): string {
 }
 
 export function formatTime(dateStr: string): string {
+  if (!dateStr) return '-';
   const date = parseBackendDate(dateStr);
+  if (isNaN(date.getTime())) return '-';
   return date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -45,10 +49,13 @@ export function formatTime(dateStr: string): string {
 }
 
 export function getRelativeTime(dateStr: string): string {
+  if (!dateStr) return '-';
   const now = new Date();
   const date = parseBackendDate(dateStr);
+  if (isNaN(date.getTime())) return '-';
   const diff = now.getTime() - date.getTime();
   const seconds = Math.floor(diff / 1000);
+  if (seconds < 5) return 'just now';
   if (seconds < 60) return `${seconds}s ago`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;

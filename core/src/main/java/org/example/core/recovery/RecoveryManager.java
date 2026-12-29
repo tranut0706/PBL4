@@ -32,19 +32,19 @@ public class RecoveryManager {
 
     public void recoverWorker(String workerId) {
 
-        System.out.println("[RECOVERY] đang phục hồi các task của worker: " + workerId);
+        System.out.println("[RECOVERY] Recovering tasks for worker: " + workerId);
 
         List<TaskAssignment> assignments = assignmentRegistry.getAssignmentsByWorkerId(workerId);
 
         if (assignments.isEmpty()) {
-            System.out.println("[RECOVERY] Không có task nào để phục hồi cho worker: " + workerId);
+            System.out.println("[RECOVERY] No tasks to recover for worker: " + workerId);
             return;
         }
 
         for (TaskAssignment assignment : assignments) {
 
             Task task = assignment.getTask();
-            System.out.println("[RECOVERY] đang phục hồi task: " + task.getId());
+            System.out.println("[RECOVERY] Recovering task: " + task.getId());
 
             task.setStatus(TaskStatus.FAILED);
             assignmentRegistry.remove(task.getId());
@@ -53,9 +53,9 @@ public class RecoveryManager {
             boolean retried = retryService.retry(task);
 
             if (retried) {
-                System.out.println("[RECOVERY] Task " + task.getId() + " đang được retry");
+                System.out.println("[RECOVERY] Task " + task.getId() + " scheduled for retry");
             } else {
-                System.out.println("[RECOVERY] Task " + task.getId() + " không thể retry và đã thất bại");
+                System.out.println("[RECOVERY] Task " + task.getId() + " cannot be retried and failed permanently");
             }
 
                 if (listener != null) {

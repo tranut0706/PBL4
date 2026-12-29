@@ -46,6 +46,16 @@ public class MonitoringService {
         double cpuAverage = activeWorkerCount > 0 ? totalCpuUsage / activeWorkerCount : 0;
         double memoryAverage = activeWorkerCount > 0 ? totalMemoryUsage / activeWorkerCount : 0;
 
+        // Sắp xếp danh sách: Ưu tiên worker đang hoạt động lên trước, worker ngoại tuyến xuống cuối
+        workersList.sort((a, b) -> {
+            boolean offlineA = "OFFLINE".equals(a.get("status"));
+            boolean offlineB = "OFFLINE".equals(b.get("status"));
+            if (offlineA != offlineB) {
+                return offlineA ? 1 : -1;
+            }
+            return ((String) a.get("workerId")).compareTo((String) b.get("workerId"));
+        });
+
         Map<String, Object> response = new HashMap<>();
         response.put("cpuAverage", cpuAverage);
         response.put("memoryAverage", memoryAverage);

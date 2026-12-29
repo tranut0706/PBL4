@@ -87,8 +87,10 @@ public class JobService {
 
         if (savedJob.getTaskCount() > 0) {
             String defaultPayload = "{}";
-            if ("CPU".equalsIgnoreCase(savedJob.getType())) {
-                defaultPayload = "{\"limit\": 1000000}";
+            if (request.getPayload() != null && !request.getPayload().trim().isEmpty()) {
+                defaultPayload = request.getPayload().trim();
+            } else if ("CPU".equalsIgnoreCase(savedJob.getType())) {
+                defaultPayload = "{\"limit\": 10000000}";
             } else if ("IO".equalsIgnoreCase(savedJob.getType())) {
                 defaultPayload = "{\"fileSizeKB\": 1024}";
             } else if ("FAIL".equalsIgnoreCase(savedJob.getType())) {
@@ -116,28 +118,31 @@ public class JobService {
     }
 
     private String generateJobId() {
+        long index = jobRepository.count() + 1;
         String jobId;
         do {
-            jobId = "JOB-" + java.time.format.DateTimeFormatter
-                    .ofPattern("yyyyMMdd-HHmmss")
-                    .format(java.time.LocalDateTime.now())
-                    + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            jobId = "JOB-" + index;
+            index++;
         } while (jobRepository.existsByJobId(jobId));
         return jobId;
     }
 
     public void startJob(Long id) {
         Job job = jobRepository.findById(id).orElseThrow(() -> new RuntimeException("Job not found: " + id));
-        if (!"PENDING".equals(job.getStatus())) {
-            throw new RuntimeException("Only PENDING jobs can be started");
+        if (!"PENDING".equals(job.getStatus()) && !"SCHEDULED".equals(job.getStatus())) {
+            throw new RuntimeException("Only PENDING or SCHEDULED jobs can be started");
         }
 
         job.setStatus("RUNNING");
+        job.setScheduledAt(null);
         jobRepository.save(job);
 
         List<Task> tasks = taskRepository.findByJob(job);
         for (Task task : tasks) {
-            if ("PENDING".equals(task.getStatus())) {
+            if ("PENDING".equals(task.getStatus()) || "SCHEDULED".equals(task.getStatus())) {
+                task.setStatus("PENDING");
+                task.setScheduledAt(null);
+                taskRepository.save(task);
                 taskService.queueTask(task);
             }
         }

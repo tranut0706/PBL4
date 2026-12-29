@@ -11,7 +11,7 @@ public class CpuJobExecutor implements JobExecutor {
 
     @Override
     public String execute(Task task) throws Exception {
-        System.out.println("[EXECUTOR] CPU job bắt đầu: " + task.getId());
+        System.out.println("[EXECUTOR] CPU job started: " + task.getId());
         long startTime = System.currentTimeMillis();
 
         long limit = 10000000;
@@ -22,11 +22,11 @@ public class CpuJobExecutor implements JobExecutor {
                     limit = node.get("limit").asLong();
                 }
             } catch (JsonProcessingException e) {
-                System.out.println("[EXECUTOR] Lỗi khi phân tích payload: " + e.getMessage());
+                System.out.println("[EXECUTOR] Failed to parse payload: " + e.getMessage());
             }
         }
 
-        System.out.println("[EXECUTOR] Đang tìm các số nguyên tố đến " + limit);
+        System.out.println("[EXECUTOR] Counting primes up to " + limit);
 
         int primeCount = 0;
         if (limit >= 2) primeCount++;
@@ -41,7 +41,7 @@ public class CpuJobExecutor implements JobExecutor {
         }
 
         long executionTimeMs = System.currentTimeMillis() - startTime;
-        System.out.println("[EXECUTOR] CPU job đã hoàn thành: " + task.getId() + " trong " + executionTimeMs + " ms");
+        System.out.println("[EXECUTOR] CPU job completed: " + task.getId() + " in " + executionTimeMs + " ms");
         System.out.println("[RESULT] primeCount=" + primeCount);
 
         return String.format(

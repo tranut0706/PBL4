@@ -7,6 +7,7 @@ import org.example.backend.repository.TaskRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +31,7 @@ public class JobStatusService {
         this.webSocketNotificationService = webSocketNotificationService;
     }
 
+    @Transactional
     public void updateJobStatusByTaskId(String taskId) {
 
         Task task = taskRepository.findByTaskId(taskId)
@@ -84,8 +86,13 @@ public class JobStatusService {
 
         } else {
 
-            job.setStatus("RUNNING");
-            job.setCompletedAt(null);
+            // Giữ nguyên trạng thái PENDING hoặc SCHEDULED nếu Job chưa từng được kích hoạt chạy
+            if ("PENDING".equals(job.getStatus()) || "SCHEDULED".equals(job.getStatus())) {
+                // Giữ nguyên PENDING / SCHEDULED, không tự ý chuyển thành RUNNING
+            } else {
+                job.setStatus("RUNNING");
+                job.setCompletedAt(null);
+            }
         }
 
         jobRepository.save(job);

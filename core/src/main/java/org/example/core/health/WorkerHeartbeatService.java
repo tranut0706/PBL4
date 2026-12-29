@@ -66,22 +66,6 @@ public class WorkerHeartbeatService {
 
         sender.accept(message);
 
-        System.out.println(
-                "[METRICS] Worker="
-                        + workerId
-                        + " CPU="
-                        + String.format(
-                        "%.2f",
-                        metrics.getCpuUsage()
-                )
-                        + "% RAM="
-                        + String.format(
-                        "%.2f",
-                        metrics.getMemoryUsage()
-                )
-                        + "% CORES="
-                        + metrics.getCpuCores()
-        );
     }
 
     public void stop() {

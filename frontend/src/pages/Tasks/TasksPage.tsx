@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Eye, ListTodo, Search, Filter, Plus, Trash2, XCircle } from 'lucide-react';
+import { Eye, ListTodo, Search, Plus, Trash2, XCircle, Server, AlertCircle } from 'lucide-react';
 import { useTasks, useJobs, useCreateTask, useDeleteTask, useCancelTask } from '@/hooks/useDashboard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal } from '@/components/ui/Modal';
@@ -17,21 +17,32 @@ export default function TasksPage() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState<TaskRequest>({ 
-    taskId: '', 
-    jobId: '', 
-    type: '', 
-    payload: '', 
+  const [formData, setFormData] = useState<TaskRequest>({
+    taskId: '',
+    jobId: '',
+    type: '',
+    payload: '',
     maxRetries: 3,
     timeoutSeconds: 60,
     delaySeconds: 0
   });
+  const [ioFileSizeKB, setIoFileSizeKB] = useState(1024);
+  const [cpuLimit, setCpuLimit] = useState(10000000);
   const [formError, setFormError] = useState('');
 
-  const filteredTasks = tasks?.filter(task => 
-    task.taskId.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    task.status.toLowerCase().includes(searchTerm.toLowerCase())
-  ) || [];
+  const filteredTasks = (tasks ?? [])
+    .filter(task =>
+      task.taskId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      task.status.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (task.job?.jobId && task.job.jobId.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (task.workerId && task.workerId.toLowerCase().includes(searchTerm.toLowerCase()))
+    )
+    .sort((a, b) => {
+      const dateA = new Date(a.createdAt).getTime();
+      const dateB = new Date(b.createdAt).getTime();
+      if (dateB !== dateA) return dateB - dateA;
+      return (b.id ?? 0) - (a.id ?? 0);
+    });
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,12 +54,23 @@ export default function TasksPage() {
       setFormError('Max retries cannot be negative.');
       return;
     }
-    
+
     setFormError('');
-    createTaskMutation.mutate(formData, {
+    let finalPayload = formData.payload;
+    if (formData.type === 'IO') {
+      finalPayload = JSON.stringify({ fileSizeKB: Number(ioFileSizeKB) || 1024 });
+    } else if (formData.type === 'CPU') {
+      finalPayload = JSON.stringify({ limit: Number(cpuLimit) || 10000000 });
+    } else if (formData.type === 'FAIL') {
+      finalPayload = '{"mock": "fail"}';
+    }
+
+    createTaskMutation.mutate({ ...formData, payload: finalPayload }, {
       onSuccess: () => {
         setIsModalOpen(false);
         setFormData({ taskId: '', jobId: '', type: '', payload: '', maxRetries: 3 });
+        setIoFileSizeKB(1024);
+        setCpuLimit(10000000);
       },
       onError: (err: any) => {
         setFormError(err.response?.data?.message || err.message || 'Failed to create task');
@@ -82,7 +104,7 @@ export default function TasksPage() {
           <h1 className="text-2xl font-bold text-white">Task Management</h1>
           <p className="text-sm text-gray-400 mt-1">View and manage scheduled tasks across all workers.</p>
         </div>
-        <button 
+        <button
           onClick={() => setIsModalOpen(true)}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm text-white font-medium transition-colors shadow-lg shadow-blue-500/20"
         >
@@ -94,17 +116,14 @@ export default function TasksPage() {
         <div className="p-4 border-b border-white/5 flex gap-4 items-center bg-white/5">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
-            <input 
-              type="text" 
-              placeholder="Search Task ID or Status..." 
+            <input
+              type="text"
+              placeholder="Search Task ID or Status..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-black/20 border border-white/10 rounded-lg pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors"
             />
           </div>
-          <button className="flex items-center gap-2 px-4 py-2 bg-black/20 border border-white/10 rounded-lg text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
-            <Filter className="h-4 w-4" /> Filter
-          </button>
         </div>
 
         <div className="overflow-x-auto">
@@ -115,6 +134,7 @@ export default function TasksPage() {
                 <th className="px-6 py-4 font-medium">Job</th>
                 <th className="px-6 py-4 font-medium">Type</th>
                 <th className="px-6 py-4 font-medium">Status</th>
+                <th className="px-6 py-4 font-medium">Worker</th>
                 <th className="px-6 py-4 font-medium">Retries</th>
                 <th className="px-6 py-4 font-medium">Created</th>
                 <th className="px-6 py-4 font-medium text-right">Actions</th>
@@ -122,10 +142,10 @@ export default function TasksPage() {
             </thead>
             <tbody className="divide-y divide-white/5">
               {isLoading ? (
-                <tr><td colSpan={7} className="text-center py-8">Loading tasks...</td></tr>
+                <tr><td colSpan={8} className="text-center py-8">Loading tasks...</td></tr>
               ) : filteredTasks.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-12">
+                  <td colSpan={8} className="text-center py-12">
                     <ListTodo className="h-12 w-12 text-gray-600 mx-auto mb-3" />
                     <p className="text-gray-500">No tasks found</p>
                   </td>
@@ -137,11 +157,19 @@ export default function TasksPage() {
                     <td className="px-6 py-4 text-blue-400">{task.job?.jobId || '-'}</td>
                     <td className="px-6 py-4 text-purple-400">{task.type}</td>
                     <td className="px-6 py-4"><StatusBadge status={task.status} size="sm" /></td>
+                    <td className="px-6 py-4 text-gray-400">
+                      {task.workerId
+                        ? <Link to={`/workers/${encodeURIComponent(task.workerId)}`} className="flex items-center gap-1 text-blue-400 hover:text-blue-300">
+                            <Server size={13}/> {task.workerId}
+                          </Link>
+                        : <span className="text-gray-600">-</span>
+                      }
+                    </td>
                     <td className="px-6 py-4">{task.retryCount} / {task.maxRetries}</td>
                     <td className="px-6 py-4">{getRelativeTime(task.createdAt)}</td>
                     <td className="px-6 py-4 text-right whitespace-nowrap">
                       {['PENDING', 'ASSIGNED', 'RUNNING', 'SCHEDULED'].includes(task.status) && (
-                        <button 
+                        <button
                           onClick={() => handleCancel(task.taskId)}
                           className="inline-block p-1.5 text-gray-500 hover:text-amber-400 hover:bg-amber-500/10 rounded transition-colors mr-2"
                           title="Cancel Task (Hủy tác vụ)"
@@ -149,14 +177,14 @@ export default function TasksPage() {
                           <XCircle className="h-4 w-4" />
                         </button>
                       )}
-                      <Link 
+                      <Link
                         to={`/tasks/${task.taskId}`}
                         className="inline-block p-1.5 text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors mr-2"
                         title="View Details"
                       >
                         <Eye className="h-4 w-4" />
                       </Link>
-                      <button 
+                      <button
                         onClick={() => handleDelete(task.id)}
                         className="inline-block p-1.5 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
                         title="Delete Task"
@@ -172,131 +200,204 @@ export default function TasksPage() {
         </div>
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Create New Task">
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Tạo Task mới">
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           {formError && (
-            <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-400 text-sm rounded-lg">
-              {formError}
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-lg flex items-center gap-2">
+              <AlertCircle size={14} className="shrink-0 text-rose-500" />
+              <span>{formError}</span>
             </div>
           )}
-          
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg text-sm text-blue-300">
-              Task ID sẽ được hệ thống tự động tạo khi lưu.
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Job ID (Optional)</label>
-              <select
-                value={formData.jobId || ''}
-                onChange={e => {
-                  const selectedJobId = e.target.value;
-                  const selectedJob = jobs?.find(j => j.jobId === selectedJobId);
-                  
-                  // If a job is selected, auto-fill the Task Type
-                  if (selectedJob) {
-                    let newPayload = formData.payload;
-                    if (selectedJob.type === 'CPU') newPayload = '{"limit": 10000000}';
-                    if (selectedJob.type === 'IO') newPayload = '{"fileSizeKB": 1024}';
-                    if (selectedJob.type === 'FAIL') newPayload = '{"mock": "fail"}';
-                    setFormData({...formData, jobId: selectedJobId, type: selectedJob.type, payload: newPayload});
-                  } else {
-                    setFormData({...formData, jobId: selectedJobId});
-                  }
-                }}
-                className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 appearance-none"
-              >
-                <option value="">-- None (Standalone Task) --</option>
-                {jobs?.map(job => (
-                  <option key={job.jobId} value={job.jobId}>
-                    {job.jobId} {job.name ? `(${job.name})` : ''} - {job.type}
-                  </option>
-                ))}
-              </select>
-            </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1.5">Liên kết Job <span className="text-slate-400">(tùy chọn)</span></label>
+            <select
+              value={formData.jobId || ''}
+              onChange={e => {
+                const selectedJobId = e.target.value;
+                const selectedJob = jobs?.find(j => j.jobId === selectedJobId);
+
+                // If a job is selected, auto-fill and lock the Task Type to match the Job
+                if (selectedJob) {
+                  let newPayload = formData.payload;
+                  if (selectedJob.type === 'CPU') newPayload = '{"limit": 10000000}';
+                  if (selectedJob.type === 'IO') newPayload = '{"fileSizeKB": 1024}';
+                  if (selectedJob.type === 'FAIL') newPayload = '{"mock": "fail"}';
+                  setFormData({...formData, jobId: selectedJobId, type: selectedJob.type, payload: newPayload});
+                } else {
+                  setFormData({...formData, jobId: selectedJobId});
+                }
+              }}
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
+            >
+              <option value="">Không liên kết (Task độc lập)</option>
+              {jobs?.map(job => (
+                <option key={job.jobId} value={job.jobId}>
+                  {job.jobId}{job.name ? ` — ${job.name}` : ''} [{job.type}]
+                </option>
+              ))}
+            </select>
+            {formData.jobId && (
+              <p className="text-xs text-blue-500 mt-1.5 flex items-center gap-1">
+                <span>🔗</span> Loại task tự động khớp theo Job ({jobs?.find(j => j.jobId === formData.jobId)?.type})
+              </p>
+            )}
           </div>
-          
-          <div className="grid grid-cols-2 gap-4">
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Task Type *</label>
+              <label className="block text-xs font-medium text-slate-500 mb-1.5">
+                Loại tác vụ <span className="text-red-400">*</span>
+                {formData.jobId && <span className="ml-1 text-amber-500">(cố định)</span>}
+              </label>
               <select
                 value={formData.type}
+                disabled={Boolean(formData.jobId)}
                 onChange={e => {
                   const newType = e.target.value;
                   let newPayload = formData.payload;
-                  if (newType === 'CPU') newPayload = '{"limit": 10000000}';
+                  if (newType === 'CPU') newPayload = '{"limit": 1000000000}';
                   if (newType === 'IO') newPayload = '{"fileSizeKB": 1024}';
                   if (newType === 'FAIL') newPayload = '{"mock": "fail"}';
                   setFormData({...formData, type: newType, payload: newPayload});
                 }}
-                className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 appearance-none"
+                className={`w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all ${
+                  formData.jobId ? 'opacity-60 cursor-not-allowed' : ''
+                }`}
               >
-                <option value="" disabled>Select task type</option>
-                <option value="CPU">CPU (Compute intensive)</option>
-                <option value="IO">IO (I/O intensive)</option>
-                <option value="FAIL">FAIL (Force test failure)</option>
+                <option value="" disabled>Chọn loại...</option>
+                <option value="CPU">⚡ CPU — Tính toán nặng</option>
+                <option value="IO">📂 IO — Đọc/ghi tệp</option>
+                <option value="FAIL">🧪 FAIL — Kiểm thử lỗi</option>
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Max Retries</label>
-              <input 
+              <label className="block text-xs font-medium text-slate-500 mb-1.5">Max Retries</label>
+              <input
                 type="number"
                 min="0"
                 value={formData.maxRetries}
                 onChange={e => setFormData({...formData, maxRetries: parseInt(e.target.value) || 0})}
-                className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Timeout (Giây)</label>
-              <input 
+          {/* Cấu hình trực quan theo loại Task */}
+          {formData.type === 'IO' && (
+            <div className="p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-blue-900">
+                  📂 Dung lượng tệp đọc/ghi (KB)
+                </label>
+                <span className="text-xs text-blue-600 font-mono font-medium">
+                  {(Number(ioFileSizeKB) / 1024).toFixed(1)} MB
+                </span>
+              </div>
+              <input
                 type="number"
                 min="1"
-                value={formData.timeoutSeconds}
-                onChange={e => setFormData({...formData, timeoutSeconds: parseInt(e.target.value) || 60})}
-                className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-                placeholder="60"
+                max="1048576"
+                value={ioFileSizeKB}
+                onChange={e => setIoFileSizeKB(parseInt(e.target.value) || 0)}
+                className="w-full bg-white border border-blue-200 rounded-lg px-3 py-2 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
+                placeholder="Nhập số KB..."
               />
+              <div className="flex items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-slate-500">Chọn nhanh:</span>
+                {[
+                  { label: '512 KB', val: 512 },
+                  { label: '1 MB (1024)', val: 1024 },
+                  { label: '2 MB (2048)', val: 2048 },
+                  { label: '5 MB (5120)', val: 5120 },
+                  { label: '10 MB (10240)', val: 10240 },
+                ].map(opt => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setIoFileSizeKB(opt.val)}
+                    className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                      Number(ioFileSizeKB) === opt.val
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Hẹn giờ trễ (Delay giây)</label>
-              <input 
+          )}
+
+          {formData.type === 'CPU' && (
+            <div className="p-3 bg-purple-50/70 border border-purple-200/80 rounded-xl space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-purple-900">
+                  ⚡ Giới hạn tìm số nguyên tố (Limit)
+                </label>
+                <span className="text-xs text-purple-700 font-mono font-medium">
+                  {Number(cpuLimit).toLocaleString()}
+                </span>
+              </div>
+              <input
                 type="number"
-                min="0"
-                value={formData.delaySeconds}
-                onChange={e => setFormData({...formData, delaySeconds: parseInt(e.target.value) || 0})}
-                className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-                placeholder="0 (Chạy ngay)"
+                min="1000"
+                value={cpuLimit}
+                onChange={e => setCpuLimit(parseInt(e.target.value) || 0)}
+                className="w-full bg-white border border-purple-200 rounded-lg px-3 py-2 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-400"
+                placeholder="Ví dụ: 10000000"
               />
+              <div className="flex items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-slate-500">Chọn nhanh:</span>
+                {[
+                  { label: '1 Triệu', val: 1000000 },
+                  { label: '5 Triệu', val: 5000000 },
+                  { label: '10 Triệu', val: 10000000 },
+                  { label: '50 Triệu', val: 50000000 },
+                ].map(opt => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setCpuLimit(opt.val)}
+                    className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                      Number(cpuLimit) === opt.val
+                        ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Payload (JSON)</label>
-            <textarea 
-              value={formData.payload}
-              onChange={e => setFormData({...formData, payload: e.target.value})}
-              className="w-full h-24 bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono text-xs"
-              placeholder="{}"
+            <label className="block text-xs font-medium text-slate-500 mb-1.5">Timeout (giây)</label>
+            <input
+              type="number"
+              min="1"
+              value={formData.timeoutSeconds}
+              onChange={e => setFormData({...formData, timeoutSeconds: parseInt(e.target.value) || 60})}
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
+              placeholder="60"
             />
           </div>
 
-          <div className="pt-4 flex justify-end gap-2">
-            <button 
-              type="button" 
+          <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+            <button
+              type="button"
               onClick={() => setIsModalOpen(false)}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
+              className="px-4 py-2 rounded-lg text-sm font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors"
             >
-              Cancel
+              Hủy
             </button>
-            <button 
-              type="submit" 
+            <button
+              type="submit"
               disabled={createTaskMutation.isPending}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors shadow-sm shadow-blue-500/30"
             >
-              {createTaskMutation.isPending ? 'Creating...' : 'Create Task'}
+              {createTaskMutation.isPending ? 'Đang tạo...' : '+ Tạo Task'}
             </button>
           </div>
         </form>

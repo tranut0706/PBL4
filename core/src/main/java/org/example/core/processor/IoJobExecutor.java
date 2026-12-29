@@ -15,7 +15,7 @@ public class IoJobExecutor implements JobExecutor {
 
     @Override
     public String execute(Task task) throws Exception {
-        System.out.println("[EXECUTOR] IO job bắt đầu: " + task.getId());
+        System.out.println("[EXECUTOR] IO job started: " + task.getId());
         long startTime = System.currentTimeMillis();
 
         long fileSizeKB = 1024;
@@ -26,11 +26,11 @@ public class IoJobExecutor implements JobExecutor {
                     fileSizeKB = node.get("fileSizeKB").asLong();
                 }
             } catch (JsonProcessingException e) {
-                System.out.println("[EXECUTOR] Lỗi khi phân tích payload: " + e.getMessage());
+                System.out.println("[EXECUTOR] Failed to parse payload: " + e.getMessage());
             }
         }
 
-        System.out.println("[EXECUTOR] Đang viết " + fileSizeKB + " KB");
+        System.out.println("[EXECUTOR] Writing " + fileSizeKB + " KB");
 
         long bytesWritten = 0;
         long bytesRead = 0;
@@ -51,7 +51,7 @@ public class IoJobExecutor implements JobExecutor {
                 }
             }
 
-            System.out.println("[EXECUTOR] Đang đọc file");
+            System.out.println("[EXECUTOR] Reading file");
 
             // Read data
             try (BufferedInputStream bis = new BufferedInputStream(new FileInputStream(tempFile))) {
@@ -72,7 +72,7 @@ public class IoJobExecutor implements JobExecutor {
         }
 
         long executionTimeMs = System.currentTimeMillis() - startTime;
-        System.out.println("[EXECUTOR] IO job đã hoàn thành: " + task.getId() + " trong " + executionTimeMs + " ms");
+        System.out.println("[EXECUTOR] IO job completed: " + task.getId() + " in " + executionTimeMs + " ms");
         System.out.println("[RESULT] bytesRead=" + bytesRead);
 
         return String.format(

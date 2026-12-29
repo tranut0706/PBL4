@@ -64,7 +64,7 @@ public class TaskAttemptRegistry {
 
         if (taskAttempts == null || taskAttempts.isEmpty()) {
             System.out.println(
-                    "[ATTEMPT] Không tìm thấy attempt nào cho " + taskId
+                    "[ATTEMPT] No attempts found for " + taskId
             );
             return;
         }

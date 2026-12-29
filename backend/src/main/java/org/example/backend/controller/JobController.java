@@ -38,7 +38,7 @@ public class JobController {
             @Valid @RequestBody JobRequest request
     ) {
         if (!"CPU".equalsIgnoreCase(request.getType()) && !"IO".equalsIgnoreCase(request.getType()) && !"FAIL".equalsIgnoreCase(request.getType())) {
-            throw new IllegalArgumentException("không hợp lệ job type: " + request.getType());
+            throw new IllegalArgumentException("Invalid job type: " + request.getType());
         }
         Job job = jobService.createJob(request);
         notificationService.notifyJobUpdate();

@@ -5,6 +5,8 @@ import org.example.backend.repository.TaskAttemptRepository;
 import org.example.backend.repository.TaskRepository;
 import org.example.backend.repository.TaskResultRepository;
 import org.example.backend.repository.WorkerRepository;
+import org.example.backend.repository.WorkerProcessLogRepository;
+import org.example.backend.entity.WorkerProcessLog;
 import org.example.backend.service.JobStatusService;
 import org.example.core.model.Task;
 import org.example.core.model.TaskStatus;
@@ -24,6 +26,10 @@ import org.example.backend.service.SystemLogService;
 import java.util.concurrent.ConcurrentHashMap;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.ArrayList;
+import java.util.List;
 import java.net.ServerSocket;
 import java.net.Socket;
 
@@ -42,6 +48,7 @@ public class SchedulerServer {
     private final JobStatusService jobStatusService;
     private final WebSocketNotificationService webSocketNotificationService;
     private final SystemLogService systemLogService;
+    private final WorkerProcessLogRepository workerProcessLogRepository;
         private final TaskQueue taskQueue;
     private final ConcurrentHashMap<String, Integer> heartbeatCounters = new ConcurrentHashMap<>();
 
@@ -62,6 +69,7 @@ public class SchedulerServer {
             RetryService retryService,
             WebSocketNotificationService webSocketNotificationService,
             SystemLogService systemLogService,
+            WorkerProcessLogRepository workerProcessLogRepository,
             TaskQueue taskQueue
     ) {
         this.port = port;
@@ -77,6 +85,7 @@ public class SchedulerServer {
         this.retryService = retryService;
         this.webSocketNotificationService = webSocketNotificationService;
         this.systemLogService = systemLogService;
+        this.workerProcessLogRepository = workerProcessLogRepository;
         this.taskQueue = taskQueue;
     }
 
@@ -117,13 +126,21 @@ public class SchedulerServer {
         WorkerConnection workerConnection = null;
 
         try {
-            workerConnection =
-                    new WorkerConnection(
-                            socket,
-                            "unknown"
-                    );
-            Message message =
-                    workerConnection.receive();
+            WorkerConnection activeConnection = new WorkerConnection(socket, "unknown");
+            workerConnection = activeConnection;
+            activeConnection.setMessageObservers(
+                    message -> logWorkerProtocolMessage("RX", activeConnection.getWorkerId(), message),
+                    message -> logWorkerProtocolMessage("TX", activeConnection.getWorkerId(), message)
+            );
+            List<String[]> pendingWorkerLogs = new ArrayList<>();
+            Message message = workerConnection.receive();
+
+            while (message != null && message.getType() == MessageType.WORKER_LOG) {
+                if (message.getData().length >= 2) {
+                    pendingWorkerLogs.add(new String[]{message.getData(0), message.getData(1)});
+                }
+                message = workerConnection.receive();
+            }
 
             if (message == null) {
                 socket.close();
@@ -134,7 +151,7 @@ public class SchedulerServer {
                     != MessageType.REGISTER) {
 
                 System.out.println(
-                        "[SERVER] đã nhận được message không phải REGISTER: "
+                        "[SERVER] Received non-REGISTER message: "
                                 + message
                 );
 
@@ -150,14 +167,13 @@ public class SchedulerServer {
                             message.getData(1)
                     );
 
-            workerConnection.send(
-                    new Message(
-                            MessageType.REGISTER_ACK,
-                            workerId
-                    )
-            );
-
             workerConnection.setWorkerId(workerId);
+
+            for (String[] pendingLog : pendingWorkerLogs) {
+                if (workerId.equals(pendingLog[0])) {
+                    saveWorkerProcessLog(workerId, pendingLog[1]);
+                }
+            }
 
             workerRegistry.register(
                     workerId,
@@ -197,24 +213,68 @@ public class SchedulerServer {
                                         0
                                 );
 
+                                newWorker.setApproved(
+                                        false
+                                );
+
+                                newWorker.setCreatedAt(
+                                        java.time.LocalDateTime.now()
+                                );
+
+                                newWorker.setUpdatedAt(
+                                        java.time.LocalDateTime.now()
+                                );
+
                                 return newWorker;
                             });
 
             worker.setWeight(weight);
             worker.setStatus("STARTING");
+            if (worker.getCpuUsage() == null) worker.setCpuUsage(0.0);
+            if (worker.getMemoryUsage() == null) worker.setMemoryUsage(0.0);
+            if (worker.getCpuCores() == null) worker.setCpuCores(0);
+            if (worker.getApproved() == null) worker.setApproved(false);
+            if (worker.getCreatedAt() == null) worker.setCreatedAt(java.time.LocalDateTime.now());
+            worker.setUpdatedAt(java.time.LocalDateTime.now());
 
             workerRepository.save(worker);
 
-            requeuePendingTasks();
+            WorkerInfo regWorker = workerRegistry.getWorker(workerId);
+            if (regWorker != null) {
+                regWorker.setApproved(Boolean.TRUE.equals(worker.getApproved()));
+            }
+
+            workerConnection.send(new Message(
+                    MessageType.REGISTER_ACK,
+                    workerId,
+                    String.valueOf(Boolean.TRUE.equals(worker.getApproved())),
+                    String.valueOf(Boolean.TRUE.equals(worker.getRejected()))
+            ));
+
+            try {
+                requeuePendingTasks();
+            } catch (Exception ex) {
+                System.out.println("[RECOVERY] Error requeuing pending tasks: " + ex.getMessage());
+                ex.printStackTrace();
+            }
 
             System.out.println(
-                    "[DB] Worker đã được lưu: "
+                    "[DB] Worker saved: "
                             + workerId
+                            + " (Approved="
+                            + worker.getApproved()
+                            + ")"
             );
 
             webSocketNotificationService.notifyWorkerUpdate();
             webSocketNotificationService.notifyDashboardUpdate();
-            systemLogService.log("INFO", "System", "Worker " + workerId + " connected", "WORKER_CONNECTED");
+            if (Boolean.TRUE.equals(worker.getApproved())) {
+                systemLogService.log("INFO", "System", "Worker " + workerId + " connected (Approved)", "WORKER_CONNECTED");
+            } else if (Boolean.TRUE.equals(worker.getRejected())) {
+                systemLogService.log("WARNING", "System", "Worker " + workerId + " connected (Rejected)", "WORKER_REJECTED");
+            } else {
+                systemLogService.log("WARNING", "System", "Worker " + workerId + " connected (Pending Admin Approval)", "WORKER_PENDING_APPROVAL");
+            }
 
             listenToWorker(
                     workerConnection
@@ -226,6 +286,11 @@ public class SchedulerServer {
                     "[SERVER] Worker connection error: "
                             + e.getMessage()
             );
+            e.printStackTrace();
+            if (workerConnection != null && workerConnection.getWorkerId() != null) {
+                workerRegistry.remove(workerConnection.getWorkerId());
+                systemLogService.log("ERROR", "System", "Error handling Worker " + workerConnection.getWorkerId() + " connection: " + e.getMessage(), "WORKER_ERROR");
+            }
 
         } finally {
 
@@ -246,7 +311,7 @@ public class SchedulerServer {
                                                 org.example.backend.mapper.TaskMapper.toCoreTask(dbTask);
                                 taskQueue.submit(coreTask);
                                 System.out.println(
-                                                "[RECOVERY] Đưa lại task PENDING vào hàng đợi: "
+                                                "[RECOVERY] Re-queued PENDING task: "
                                                                 + dbTask.getTaskId()
                                 );
                         }
@@ -276,7 +341,7 @@ public class SchedulerServer {
                 workerConnection.getWorkerId();
 
         System.out.println(
-                "[SERVER] Worker mất kết nối: "
+                "[SERVER] Worker disconnected: "
                         + workerId
         );
 
@@ -302,6 +367,15 @@ public class SchedulerServer {
     ) {
 
         switch (message.getType()) {
+
+            case WORKER_LOG -> {
+                if (message.getData().length < 2) return;
+                try {
+                    saveWorkerProcessLog(workerConnection.getWorkerId(), message.getData(1));
+                } catch (IllegalArgumentException e) {
+                    System.out.println("[SERVER] Invalid Worker log payload from " + workerConnection.getWorkerId());
+                }
+            }
 
             case HEARTBEAT -> {
 
@@ -365,7 +439,7 @@ public class SchedulerServer {
                             );
 
                             System.out.println(
-                                    "[DB] Worker đã được cập nhật: "
+                                    "[DB] Worker updated: "
                                             + workerId
                             );
 
@@ -373,29 +447,7 @@ public class SchedulerServer {
                             webSocketNotificationService.notifyMonitoringUpdate();
                         }
 
-                        System.out.println(
-                                "[METRICS] "
-                                        + workerId
-                                        + " CPU="
-                                        + String.format("%.2f", cpuUsage)
-                                        + "% RAM="
-                                        + String.format("%.2f", memoryUsage)
-                                        + "% CORES="
-                                        + cpuCores
-                                        + " TASKS="
-                                        + worker.getActiveTasks()
-                                        + " SCORE="
-                                        + String.format(
-                                        "%.2f",
-                                        worker.calculateScore()
-                                )
-                        );
                     }
-
-                    System.out.println(
-                            "[HEALTH] Heartbeat đã nhận từ "
-                                    + workerId
-                    );
                 }
 
                 workerConnection.send(
@@ -414,9 +466,9 @@ public class SchedulerServer {
                         workerConnection.getWorkerId();
 
                 System.out.println(
-                        "[SERVER] ACK đã nhận từ "
+                        "[SERVER] ACK received from "
                                 + workerId
-                                + " cho task "
+                                + " for task "
                                 + taskId
                 );
 
@@ -426,7 +478,7 @@ public class SchedulerServer {
                 if (assignment == null) {
 
                     System.out.println(
-                            "[SERVER] không tìm thấy assignment cho task "
+                            "[SERVER] Assignment not found for task "
                                     + taskId
                     );
 
@@ -436,11 +488,11 @@ public class SchedulerServer {
                 if (!assignment.getWorkerId().equals(workerId)) {
 
                     System.out.println(
-                            "[SERVER] Cảnh báo: Task "
+                            "[SERVER] Warning: Task "
                                     + taskId
-                                    + " được gán cho "
+                                    + " was assigned to "
                                     + assignment.getWorkerId()
-                                    + " nhưng ACK đến từ "
+                                    + " but ACK came from "
                                     + workerId
                     );
 
@@ -510,6 +562,69 @@ public class SchedulerServer {
                 );
             }
         }
+    }
+
+    private void saveWorkerProcessLog(String workerId, String encodedLine) {
+        String line = new String(Base64.getDecoder().decode(encodedLine), StandardCharsets.UTF_8);
+        if (isHeartbeatLogLine(line)) return;
+        WorkerProcessLog log = new WorkerProcessLog();
+        log.setWorkerId(workerId);
+        log.setLine(line);
+        workerProcessLogRepository.save(log);
+    }
+
+    private boolean isHeartbeatLogLine(String line) {
+        return line.startsWith("[METRICS]")
+                || line.startsWith("[WORKER] Heartbeat ACK")
+                || line.startsWith("[WORKER → SCHEDULER] HEARTBEAT|")
+                || line.startsWith("[WORKER ← SCHEDULER] HEARTBEAT_ACK");
+    }
+
+    private void logWorkerProtocolMessage(String direction, String workerId, Message message) {
+        if (message.getType() == MessageType.WORKER_LOG
+                || message.getType() == MessageType.HEARTBEAT
+                || message.getType() == MessageType.HEARTBEAT_ACK) return;
+
+        String[] data = message.getData();
+        String resolvedWorkerId = workerId;
+        if ("unknown".equals(workerId)
+                && (message.getType() == MessageType.REGISTER || message.getType() == MessageType.REGISTER_ACK)) {
+            resolvedWorkerId = valueAt(data, 0);
+        }
+        String details = switch (message.getType()) {
+            case REGISTER -> String.format("%s|weight=%s", valueAt(data, 0), valueAt(data, 1));
+            case REGISTER_ACK -> String.format("%s|approved=%s|rejected=%s",
+                    valueAt(data, 0), valueAt(data, 1), valueAt(data, 2));
+            case APPROVAL_STATUS -> String.format("approved=%s|rejected=%s",
+                    valueAt(data, 0), valueAt(data, 1));
+            case HEARTBEAT -> String.format("%s|CPU=%s%%|RAM=%s%%|CORES=%s",
+                    valueAt(data, 0), valueAt(data, 1), valueAt(data, 2), valueAt(data, 3));
+            case TASK -> String.format("%s|type=%s|timeout=%ss",
+                    valueAt(data, 0), valueAt(data, 1), valueAt(data, data.length - 1));
+            case ACK -> valueAt(data, 0);
+            case RESULT -> String.format("%s|%s", valueAt(data, 0), valueAt(data, 1));
+            case TASK_FAILED -> valueAt(data, 0);
+            case CANCEL_TASK -> valueAt(data, 0);
+            default -> "";
+        };
+        String messageText = String.format("TCP %s %s: %s%s",
+                direction.equals("RX") ? "received from" : "sent to",
+                resolvedWorkerId,
+                message.getType(),
+                details.isEmpty() ? "" : "|" + details);
+        String level = "INFO";
+        if (message.getType() == MessageType.TASK_FAILED
+                || (message.getType() == MessageType.RESULT && "FAILED".equalsIgnoreCase(valueAt(data, 1)))) {
+            level = "ERROR";
+        } else if (message.getType() == MessageType.CANCEL_TASK) {
+            level = "WARNING";
+        }
+        systemLogService.log(level, "Scheduler", messageText,
+                direction.equals("RX") ? "WORKER_MESSAGE_RECEIVED" : "WORKER_MESSAGE_SENT");
+    }
+
+    private String valueAt(String[] values, int index) {
+        return values.length > index ? values[index] : "";
     }
 
     private synchronized void handleTaskResult(
@@ -676,10 +791,9 @@ public class SchedulerServer {
 
                 updateTaskStatusInDatabase(
                         taskId,
-                        "FAILED"
+                        "FAILED",
+                        task.getRetryCount()
                 );
-
-                jobStatusService.updateJobStatusByTaskId(taskId);
 
                 jobStatusService.updateJobStatusByTaskId(taskId);
 
@@ -821,7 +935,8 @@ public class SchedulerServer {
 
             updateTaskStatusInDatabase(
                     taskId,
-                    "FAILED"
+                    "FAILED",
+                    task.getRetryCount()
             );
 
             jobStatusService.updateJobStatusByTaskId(taskId);
@@ -840,9 +955,20 @@ public class SchedulerServer {
             String taskId,
             String status
     ) {
+        updateTaskStatusInDatabase(taskId, status, null);
+    }
+
+    private void updateTaskStatusInDatabase(
+            String taskId,
+            String status,
+            Integer retryCount
+    ) {
         taskRepository.findByTaskId(taskId)
                 .ifPresent(task -> {
                     task.setStatus(status);
+                    if (retryCount != null) {
+                        task.setRetryCount(retryCount);
+                    }
                     taskRepository.save(task);
 
                     System.out.println(
@@ -850,6 +976,7 @@ public class SchedulerServer {
                                     + taskId
                                     + " status -> "
                                     + status
+                                    + (retryCount != null ? ", retryCount -> " + retryCount : "")
                     );
 
                     webSocketNotificationService.notifyTaskUpdate();
@@ -865,6 +992,8 @@ public class SchedulerServer {
                     dbTask.setStatus("RETRYING");
                     dbTask.setRetryCount(task.getRetryCount());
                     taskRepository.save(dbTask);
+                    webSocketNotificationService.notifyTaskUpdate();
+                    webSocketNotificationService.notifyDashboardUpdate();
                 });
     }
 
@@ -937,11 +1066,11 @@ public class SchedulerServer {
             WorkerInfo worker = workerRegistry.getWorker(workerId);
             if (worker != null && worker.getConnection() != null) {
                 try {
-                    System.out.println("[SERVER] Gửi lệnh CANCEL_TASK cho " + taskId + " tới " + workerId);
+                    System.out.println("[SERVER] Sending CANCEL_TASK for " + taskId + " to " + workerId);
                     worker.getConnection().send(new Message(MessageType.CANCEL_TASK, taskId));
                     return true;
                 } catch (Exception e) {
-                    System.out.println("[SERVER] Lỗi khi gửi CANCEL_TASK: " + e.getMessage());
+                    System.out.println("[SERVER] Failed to send CANCEL_TASK: " + e.getMessage());
                 }
             }
         }

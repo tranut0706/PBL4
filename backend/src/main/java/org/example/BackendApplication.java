@@ -4,6 +4,7 @@ import org.example.backend.repository.TaskAttemptRepository;
 import org.example.backend.repository.TaskRepository;
 import org.example.backend.repository.TaskResultRepository;
 import org.example.backend.repository.WorkerRepository;
+import org.example.backend.repository.WorkerProcessLogRepository;
 import org.example.backend.service.JobStatusService;
 import org.example.core.health.WorkerHealthChecker;
 import org.example.core.recovery.RecoveryManager;
@@ -11,10 +12,7 @@ import org.example.core.registry.TaskAssignmentRegistry;
 import org.example.core.registry.TaskAttemptRegistry;
 import org.example.core.registry.WorkerRegistry;
 import org.example.core.retry.RetryService;
-import org.example.core.scheduler.Scheduler;
 import org.example.core.scheduler.SchedulerTaskDispatcher;
-import org.example.core.scheduler.strategy.DynamicScoreStrategy;
-import org.example.core.scheduler.strategy.WorkerSelectionStrategy;
 import org.example.core.queue.TaskQueue;
 import org.example.network.server.SchedulerServer;
 import org.example.backend.service.StrategyManager;
@@ -34,6 +32,7 @@ import java.io.IOException;
 public class BackendApplication implements CommandLineRunner {
 
     private final WorkerRepository workerRepository;
+    private final WorkerProcessLogRepository workerProcessLogRepository;
     private final TaskRepository taskRepository;
     private final TaskQueue taskQueue;
     private final TaskAttemptRepository taskAttemptRepository;
@@ -43,6 +42,9 @@ public class BackendApplication implements CommandLineRunner {
     private final WebSocketNotificationService webSocketNotificationService;
     private final SystemLogService systemLogService;
     private final TaskService taskService;
+    private final WorkerRegistry workerRegistry;
+    private final TaskAssignmentRegistry assignmentRegistry;
+    private final TaskAttemptRegistry attemptRegistry;
 
     @Value("${scheduler.port:9000}")
     private int schedulerPort;
@@ -60,9 +62,14 @@ public class BackendApplication implements CommandLineRunner {
             StrategyManager strategyManager,
             WebSocketNotificationService webSocketNotificationService,
             SystemLogService systemLogService,
-            TaskService taskService
+            TaskService taskService,
+            WorkerRegistry workerRegistry,
+            TaskAssignmentRegistry assignmentRegistry,
+            TaskAttemptRegistry attemptRegistry,
+            WorkerProcessLogRepository workerProcessLogRepository
     ) {
         this.workerRepository = workerRepository;
+        this.workerProcessLogRepository = workerProcessLogRepository;
         this.taskRepository = taskRepository;
         this.taskQueue = taskQueue;
         this.taskAttemptRepository = taskAttemptRepository;
@@ -72,6 +79,9 @@ public class BackendApplication implements CommandLineRunner {
         this.webSocketNotificationService = webSocketNotificationService;
         this.systemLogService = systemLogService;
         this.taskService = taskService;
+        this.workerRegistry = workerRegistry;
+        this.assignmentRegistry = assignmentRegistry;
+        this.attemptRegistry = attemptRegistry;
     }
 
     public static void main(String[] args) {
@@ -90,7 +100,7 @@ public class BackendApplication implements CommandLineRunner {
             if (!"OFFLINE".equals(worker.getStatus())) {
                 worker.setStatus("OFFLINE");
                 workerRepository.save(worker);
-                System.out.println("[DB] Reset lại trạng thái của worker " + worker.getWorkerId() + " thành OFFLINE");
+                System.out.println("[DB] Reset worker " + worker.getWorkerId() + " status to OFFLINE");
             }
         });
 
@@ -106,17 +116,17 @@ public class BackendApplication implements CommandLineRunner {
                 if ("ASSIGNED".equals(attempt.getStatus()) || "RUNNING".equals(attempt.getStatus())) {
                     attempt.setStatus("FAILED");
                     attempt.setCompletedAt(java.time.LocalDateTime.now());
-                    attempt.setErrorMessage("Server crash. Đã phục hồi bởi RecoveryManager.");
+                    attempt.setErrorMessage("Server crashed. Recovered by RecoveryManager.");
                     taskAttemptRepository.save(attempt);
-                    System.out.println("[DB] Đóng TaskAttempt cũ của task " + task.getTaskId() + " thành FAILED.");
+                    System.out.println("[DB] Closed stale TaskAttempt for task " + task.getTaskId() + " as FAILED.");
                 }
             });
 
             org.example.core.model.Task coreTask = org.example.backend.mapper.TaskMapper.toCoreTask(task);
             taskQueue.submit(coreTask);
 
-            System.out.println("[DB] Đặt trạng thái của task " + task.getTaskId() + " thành PENDING và thêm vào hàng đợi");
-            systemLogService.log("WARN", "Recovery", "Đặt trạng thái của task " + task.getTaskId() + " thành PENDING và thêm vào hàng đợi sau khi server crash", "RECOVERY_STARTED");
+            System.out.println("[DB] Reset task " + task.getTaskId() + " status to PENDING and re-queued");
+            systemLogService.log("WARN", "Recovery", "Reset task " + task.getTaskId() + " to PENDING and re-queued after server crash", "RECOVERY_STARTED");
         }
 
         for (org.example.backend.entity.Task task : taskRepository.findAll()) {
@@ -140,29 +150,9 @@ public class BackendApplication implements CommandLineRunner {
             if (!taskQueue.containsTask(pendingTask.getTaskId())) {
                 org.example.core.model.Task coreTask = org.example.backend.mapper.TaskMapper.toCoreTask(pendingTask);
                 taskQueue.submit(coreTask);
-                System.out.println("[DB] Đưa task PENDING vào hàng đợi: " + pendingTask.getTaskId());
+                System.out.println("[DB] Re-queued PENDING task: " + pendingTask.getTaskId());
             }
         }
-
-        WorkerRegistry workerRegistry =
-                new WorkerRegistry();
-
-        TaskAssignmentRegistry assignmentRegistry =
-                new TaskAssignmentRegistry();
-
-        TaskAttemptRegistry attemptRegistry =
-                new TaskAttemptRegistry();
-
-
-
-
-        Scheduler scheduler =
-                new Scheduler(
-                        workerRegistry,
-                        strategyManager.getStrategy(),
-                        assignmentRegistry,
-                        taskQueue
-                );
 
         SchedulerTaskDispatcher dispatcher =
                 new SchedulerTaskDispatcher(
@@ -181,7 +171,7 @@ public class BackendApplication implements CommandLineRunner {
         dispatcher.start();
 
         RetryService retryService =
-                new RetryService(scheduler);
+                new RetryService(taskQueue);
 
         RecoveryManager recoveryManager =
                 new RecoveryManager(
@@ -209,7 +199,7 @@ public class BackendApplication implements CommandLineRunner {
                 if (attempt.getCompletedAt() == null) {
                     attempt.setCompletedAt(java.time.LocalDateTime.now());
                 }
-                attempt.setErrorMessage("Worker chết hoặc mất kết nối. Đã phục hồi bởi RecoveryManager.");
+                attempt.setErrorMessage("Worker died or disconnected. Recovered by RecoveryManager.");
                 taskAttemptRepository.save(attempt);
             });
         });
@@ -241,6 +231,7 @@ public class BackendApplication implements CommandLineRunner {
                         retryService,
                         webSocketNotificationService,
                         systemLogService,
+                        workerProcessLogRepository,
                         taskQueue
                 );
 
@@ -265,22 +256,5 @@ public class BackendApplication implements CommandLineRunner {
 
         System.out.println("[BACKEND] Scheduler started on port " + schedulerPort);
         System.out.println("[BACKEND] REST API will run on port 8080");
-    }
-    private void updateTaskStatusInDatabase(
-            String taskId,
-            String status
-    ) {
-        taskRepository.findByTaskId(taskId)
-                .ifPresent(task -> {
-                    task.setStatus(status);
-                    taskRepository.save(task);
-
-                    System.out.println(
-                            "[DB] Task "
-                                    + taskId
-                                    + " status -> "
-                                    + status
-                    );
-                });
     }
 }

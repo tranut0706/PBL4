@@ -13,8 +13,17 @@ public class JobRequest {
     private String scheduledTime;
     private Integer delaySeconds;
     private String cronExpression;
+    private String payload;
 
     public JobRequest() {
+    }
+
+    public String getPayload() {
+        return payload;
+    }
+
+    public void setPayload(String payload) {
+        this.payload = payload;
     }
 
     public String getScheduledTime() {

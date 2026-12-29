@@ -75,7 +75,7 @@ public class TaskAssignmentRegistry {
         assignments.remove(taskId);
 
         System.out.println(
-                "[ASSIGNMENT] đã xóa: "
+                "[ASSIGNMENT] Removed: "
                         + taskId
         );
     }

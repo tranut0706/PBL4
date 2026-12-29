@@ -26,7 +26,7 @@ public class WorkerTaskDispatcher {
                             while (!Thread.currentThread().isInterrupted()) {
                                 try {
                                     Task task = queue.take();
-                                    System.out.println("[DISPATCHER] Lấy task: " + task.getId());
+                                    System.out.println("[DISPATCHER] Picked task: " + task.getId());
                                     executor.submit(task);
                                 } catch (InterruptedException e) {
                                     Thread.currentThread().interrupt();

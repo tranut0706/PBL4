@@ -51,7 +51,7 @@ public class WorkerTaskExecutor {
     public boolean cancelTask(String taskId) {
         Future<?> future = activeFutures.remove(taskId);
         if (future != null) {
-            System.out.println("[EXECUTOR] Hủy task đang chạy: " + taskId);
+            System.out.println("[EXECUTOR] Cancelling running task: " + taskId);
             return future.cancel(true);
         }
         return false;

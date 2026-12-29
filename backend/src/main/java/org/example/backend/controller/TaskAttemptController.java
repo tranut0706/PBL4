@@ -34,4 +34,11 @@ public class TaskAttemptController {
     ) {
         return taskAttemptService.getAttemptsByTaskId(taskId);
     }
+
+    @GetMapping("/worker/{workerId}")
+    public List<TaskAttempt> getAttemptsByWorker(
+            @PathVariable String workerId
+    ) {
+        return taskAttemptService.getAttemptsByWorkerId(workerId);
+    }
 }

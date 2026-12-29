@@ -48,7 +48,7 @@ public class WorkerMain {
         final int MAX_RETRY_INTERVAL = 10000;
 
         while (true) {
-            System.out.println("[WORKER] Kết nối đến Scheduler tại " + schedulerHost + ":" + schedulerPort + "...");
+            System.out.println("[WORKER] Connecting to Scheduler at " + schedulerHost + ":" + schedulerPort + "...");
             WorkerClient worker = null;
             try {
                 worker = new WorkerClient(
@@ -61,17 +61,17 @@ public class WorkerMain {
 
                 worker.start();
 
-                System.out.println("[WORKER] Đang chạy...");
+                System.out.println("[WORKER] Running...");
                 retryInterval = 3000;
             } catch (Exception e) {
-                System.out.println("[WORKER] Lỗi khi kết nối đến Scheduler: " + e.getMessage());
+                System.out.println("[WORKER] Error connecting to Scheduler: " + e.getMessage());
             } finally {
                 if (worker != null) {
                     worker.shutdown();
                 }
             }
 
-            System.out.println("[WORKER] Đang chờ " + (retryInterval / 1000) + " giây trước khi thử kết nối lại...");
+            System.out.println("[WORKER] Waiting " + (retryInterval / 1000) + "s before reconnecting...");
             Thread.sleep(retryInterval);
 
             retryInterval = Math.min(retryInterval + 2000, MAX_RETRY_INTERVAL);

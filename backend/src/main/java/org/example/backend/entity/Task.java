@@ -49,6 +49,9 @@ public class Task {
     @Column(name = "scheduled_at")
     private LocalDateTime scheduledAt;
 
+    @Transient
+    private String workerId;
+
     public Task() {
         this.retryCount = 0;
         this.maxRetries = 3;
@@ -165,5 +168,13 @@ public class Task {
 
     public void setScheduledAt(LocalDateTime scheduledAt) {
         this.scheduledAt = scheduledAt;
+    }
+
+    public String getWorkerId() {
+        return workerId;
+    }
+
+    public void setWorkerId(String workerId) {
+        this.workerId = workerId;
     }
 }

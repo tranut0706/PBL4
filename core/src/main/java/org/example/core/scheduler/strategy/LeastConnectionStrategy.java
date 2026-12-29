@@ -37,7 +37,7 @@ public class LeastConnectionStrategy
         if (selected != null) {
 
             System.out.println(
-                    "[LEAST-CONNECTION] đã chọn: "
+                    "[LEAST-CONNECTION] Selected: "
                             + selected.getWorkerId()
                             + " ("
                             + selected.getActiveTasks()

@@ -6,14 +6,11 @@ import {
   Briefcase,
   Server,
   Scale,
-  Network,
   Activity,
   Clock,
   Terminal,
-  Settings,
   ChevronLeft,
   ChevronRight,
-  
   Layers,
 } from 'lucide-react';
 import { cn } from '@/utils';
@@ -54,7 +51,6 @@ const navGroups: NavGroup[] = [
     items: [
       { name: 'Workers', path: '/workers', icon: Server },
       { name: 'Load Balancing', path: '/load-balancing', icon: Scale },
-      { name: 'Network', path: '/network', icon: Network },
     ],
   },
   {
@@ -63,12 +59,6 @@ const navGroups: NavGroup[] = [
       { name: 'System Metrics', path: '/monitoring', icon: Activity },
       { name: 'Execution History', path: '/history', icon: Clock },
       { name: 'Logs', path: '/logs', icon: Terminal },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { name: 'Settings', path: '/settings', icon: Settings },
     ],
   },
 ];

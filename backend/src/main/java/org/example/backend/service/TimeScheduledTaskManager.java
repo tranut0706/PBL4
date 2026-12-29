@@ -58,8 +58,8 @@ public class TimeScheduledTaskManager {
                     }
                 }
 
-                System.out.println("[TIMER] Job hẹn giờ đã đến hạn kích hoạt: " + job.getJobId());
-                systemLogService.log("INFO", "Scheduler", "Job hẹn giờ đã được kích hoạt: " + job.getJobId(), "SCHEDULED_JOB_TRIGGERED");
+                System.out.println("[TIMER] Scheduled job triggered: " + job.getJobId());
+                systemLogService.log("INFO", "Scheduler", "Scheduled job triggered: " + job.getJobId(), "SCHEDULED_JOB_TRIGGERED");
                 webSocketNotificationService.notifyJobUpdate();
                 webSocketNotificationService.notifyTaskUpdate();
                 webSocketNotificationService.notifyDashboardUpdate();
@@ -74,18 +74,18 @@ public class TimeScheduledTaskManager {
                 taskRepository.save(task);
                 taskService.queueTask(task);
 
-                System.out.println("[TIMER] Task hẹn giờ đã đến hạn kích hoạt: " + task.getTaskId());
-                systemLogService.log("INFO", "Scheduler", "Task hẹn giờ đã được kích hoạt: " + task.getTaskId(), "SCHEDULED_TASK_TRIGGERED");
+                System.out.println("[TIMER] Scheduled task triggered: " + task.getTaskId());
+                systemLogService.log("INFO", "Scheduler", "Scheduled task triggered: " + task.getTaskId(), "SCHEDULED_TASK_TRIGGERED");
                 webSocketNotificationService.notifyTaskUpdate();
                 webSocketNotificationService.notifyDashboardUpdate();
             }
         }
 
-        // 3. Watchdog: Auto-recover stuck ASSIGNED tasks (không nhận được ACK sau 15 giây)
+        // 3. Watchdog: Auto-recover stuck ASSIGNED tasks (no ACK received after 15s)
         List<Task> stuckAssigned = taskRepository.findByStatus("ASSIGNED");
         for (Task task : stuckAssigned) {
             if (task.getUpdatedAt() != null && task.getUpdatedAt().isBefore(now.minusSeconds(15))) {
-                System.out.println("[WATCHDOG] Task " + task.getTaskId() + " kẹt ở ASSIGNED > 15s. Tự động đưa về PENDING...");
+                System.out.println("[WATCHDOG] Task " + task.getTaskId() + " stuck in ASSIGNED > 15s. Re-queuing as PENDING...");
                 task.setStatus("PENDING");
                 taskRepository.save(task);
                 taskService.queueTask(task);
@@ -94,12 +94,12 @@ public class TimeScheduledTaskManager {
             }
         }
 
-        // 4. Watchdog: Auto-fail stuck RUNNING tasks (chạy quá timeout + 15s)
+        // 4. Watchdog: Auto-fail stuck RUNNING tasks (exceeded timeout + 15s)
         List<Task> stuckRunning = taskRepository.findByStatus("RUNNING");
         for (Task task : stuckRunning) {
             int timeout = task.getTimeoutSeconds() != null && task.getTimeoutSeconds() > 0 ? task.getTimeoutSeconds() : 60;
             if (task.getUpdatedAt() != null && task.getUpdatedAt().isBefore(now.minusSeconds(timeout + 15))) {
-                System.out.println("[WATCHDOG] Task " + task.getTaskId() + " kẹt ở RUNNING quá timeout (" + timeout + "s). Đánh dấu FAILED...");
+                System.out.println("[WATCHDOG] Task " + task.getTaskId() + " stuck in RUNNING beyond timeout (" + timeout + "s). Marking as FAILED...");
                 task.setStatus("FAILED");
                 taskRepository.save(task);
                 jobStatusService.updateJobStatusByTaskId(task.getTaskId());
@@ -120,7 +120,7 @@ public class TimeScheduledTaskManager {
             if (task.getUpdatedAt() != null
                     && task.getUpdatedAt().isBefore(now.minusSeconds(Math.max(60, timeout + 15)))) {
                 System.out.println("[WATCHDOG] Task " + task.getTaskId()
-                        + " chờ xử lý quá lâu. Đánh dấu FAILED...");
+                        + " waited too long in queue. Marking as FAILED...");
                 task.setStatus("FAILED");
                 taskRepository.save(task);
                 jobStatusService.updateJobStatusByTaskId(task.getTaskId());

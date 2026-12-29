@@ -15,6 +15,8 @@ public enum MessageType {
 
     CANCEL_TASK,
 
-    DISCONNECT
+    DISCONNECT,
+    APPROVAL_STATUS,
+    WORKER_LOG
 
 }

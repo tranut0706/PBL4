@@ -86,7 +86,7 @@ public class SchedulerTaskDispatcher {
                                     if (dbTaskOpt.isPresent()) {
                                         String dbStatus = dbTaskOpt.get().getStatus();
                                         if ("CANCELLED".equals(dbStatus) || "FAILED".equals(dbStatus) || "COMPLETED".equals(dbStatus)) {
-                                            log.info("[DISPATCHER] Bỏ qua task {} vì trạng thái DB hiện tại là {}", task.getId(), dbStatus);
+                                            log.info("[DISPATCHER] Skipping task {} because DB status is {}", task.getId(), dbStatus);
                                             continue;
                                         }
                                     }
@@ -103,9 +103,9 @@ public class SchedulerTaskDispatcher {
                                                 previousWorker.decrementActiveTasks();
                                             }
                                             assignmentRegistry.remove(task.getId());
-                                            log.info("[DISPATCHER] Đã dọn assignment cũ để giao lại task: {}", task.getId());
+                                            log.info("[DISPATCHER] Cleared stale assignment to re-dispatch task: {}", task.getId());
                                         } else {
-                                            log.info("[DISPATCHER] Bỏ qua task đã được gán: {}", task.getId());
+                                            log.info("[DISPATCHER] Skipping already assigned task: {}", task.getId());
                                             continue;
                                         }
                                     }
@@ -120,54 +120,23 @@ public class SchedulerTaskDispatcher {
                                             );
 
                                     if (worker == null) {
-                                        log.warn("[DISPATCHER] không tìm thấy worker cho task: {}", task.getId());
+                                        log.warn("[DISPATCHER] No worker available for task: {}", task.getId());
                                         taskQueue.submit(task);
                                         Thread.sleep(500);
                                         continue;
                                     }
 
                                     if (!workerRegistry.contains(worker.getWorkerId())) {
-
-                                        System.out.println(
-                                                "[DISPATCHER] Worker "
-                                                        + worker.getWorkerId()
-                                                        + " không còn tồn tại trong registry"
-                                        );
-
+                                        log.warn("[DISPATCHER] Worker {} no longer exists in registry", worker.getWorkerId());
                                         taskQueue.submit(task);
-
                                         continue;
                                     }
 
-                                    WorkerConnection connection =
-                                            worker.getConnection();
-
-                                    assignmentRegistry.assign(
-                                            task,
-                                            worker.getWorkerId()
-                                    );
-                                    worker.incrementActiveTasks();
-
-                                    task.setStatus(TaskStatus.ASSIGNED);
-
-                                    int attemptNumber =
-                                            attemptRegistry.getAttemptCount(task.getId()) + 1;
-
-                                    TaskAttempt attempt =
-                                            new TaskAttempt(
-                                                    attemptNumber,
-                                                    worker.getWorkerId(),
-                                                    TaskStatus.ASSIGNED
-                                            );
-
-                                    attemptRegistry.addAttempt(
-                                            task.getId(),
-                                            attempt
-                                    );
+                                    WorkerConnection connection = worker.getConnection();
 
                                     var optTask = taskRepository.findByTaskId(task.getId());
                                     if (optTask.isEmpty()) {
-                                        System.out.println("[DISPATCHER] Không tìm thấy task trong DB: " + task.getId());
+                                        System.out.println("[DISPATCHER] Task not found in DB: " + task.getId());
                                         worker.decrementActiveTasks();
                                         assignmentRegistry.remove(task.getId());
                                         continue;
@@ -175,7 +144,7 @@ public class SchedulerTaskDispatcher {
 
                                     var optWorker = workerRepository.findByWorkerId(worker.getWorkerId());
                                     if (optWorker.isEmpty()) {
-                                        System.out.println("[DISPATCHER] Chưa tìm thấy worker trong DB: " + worker.getWorkerId());
+                                        System.out.println("[DISPATCHER] Worker not found in DB: " + worker.getWorkerId());
                                         worker.decrementActiveTasks();
                                         assignmentRegistry.remove(task.getId());
                                         taskQueue.submit(task);
@@ -185,6 +154,20 @@ public class SchedulerTaskDispatcher {
 
                                     org.example.backend.entity.Task dbTask = optTask.get();
                                     org.example.backend.entity.Worker dbWorker = optWorker.get();
+
+                                    if (Boolean.FALSE.equals(dbWorker.getApproved())) {
+                                        log.warn("[DISPATCHER] Worker {} is not approved, skipping task dispatch", worker.getWorkerId());
+                                        worker.decrementActiveTasks();
+                                        assignmentRegistry.remove(task.getId());
+                                        taskQueue.submit(task);
+                                        Thread.sleep(500);
+                                        continue;
+                                    }
+                                    int attemptNumber =
+                                            taskAttemptRepository
+                                                    .findTopByTaskOrderByAttemptNumberDesc(dbTask)
+                                                    .map(attempt -> attempt.getAttemptNumber() + 1)
+                                                    .orElse(1);
 
                                     org.example.backend.entity.TaskAttempt dbAttempt =
                                             new org.example.backend.entity.TaskAttempt();
@@ -199,8 +182,17 @@ public class SchedulerTaskDispatcher {
                                     dbTask.setStatus("ASSIGNED");
                                     taskRepository.save(dbTask);
 
+                                    attemptRegistry.addAttempt(
+                                            task.getId(),
+                                            new TaskAttempt(
+                                                    attemptNumber,
+                                                    worker.getWorkerId(),
+                                                    TaskStatus.ASSIGNED
+                                            )
+                                    );
+
                                     System.out.println(
-                                            "[DB] TaskAttempt đã được lưu: "
+                                            "[DB] TaskAttempt saved: "
                                                     + task.getId()
                                                     + " attempt="
                                                     + attemptNumber
@@ -208,6 +200,12 @@ public class SchedulerTaskDispatcher {
                                                     + worker.getWorkerId()
                                                     + " status=ASSIGNED"
                                     );
+
+                                    assignmentRegistry.assign(
+                                            task,
+                                            worker.getWorkerId()
+                                    );
+                                    worker.incrementActiveTasks();
 
                                     Message message =
                                             new Message(
@@ -223,14 +221,13 @@ public class SchedulerTaskDispatcher {
                                         connection.send(message);
 
                                         System.out.println(
-                                                "[DISPATCHER] Gửi task "
+                                                "[DISPATCHER] Dispatched task "
                                                         + task.getId()
                                                         + " -> "
                                                         + worker.getWorkerId()
                                         );
                                         webSocketNotificationService.notifyTaskUpdate();
                                         webSocketNotificationService.notifyDashboardUpdate();
-                                        systemLogService.log("INFO", "Scheduler", "Task " + task.getId() + " đã được gửi đến worker: " + worker.getWorkerId(), "TASK_ASSIGNED");
 
                                     } catch (Exception e) {
 
@@ -238,17 +235,17 @@ public class SchedulerTaskDispatcher {
                                                 worker.getWorkerId();
 
                                         System.out.println(
-                                                "[DISPATCHER] Không thể gửi task "
+                                                "[DISPATCHER] Failed to send task "
                                                         + task.getId()
                                                         + " to "
                                                         + workerId
                                         );
 
                                         System.out.println(
-                                                "[DISPATCHER] Lỗi: "
+                                                "[DISPATCHER] Error: "
                                                         + e.getMessage()
                                         );
-                                        systemLogService.log("ERROR", "Scheduler", "Không thể gửi task " + task.getId() + " to " + workerId + ": " + e.getMessage(), "TASK_FAILED");
+                                        systemLogService.log("ERROR", "Scheduler", "Failed to send task " + task.getId() + " to " + workerId + ": " + e.getMessage(), "TASK_FAILED");
                                         webSocketNotificationService.notifyTaskUpdate();
 
                                         workerRegistry.remove(workerId);
@@ -280,7 +277,7 @@ public class SchedulerTaskDispatcher {
 
                                     break;
                                 } catch (Exception e) {
-                                    System.out.println("[DISPATCHER] Ngoại lệ ngoài vòng lặp: " + e.getMessage());
+                                    System.out.println("[DISPATCHER] Unhandled loop exception: " + e.getMessage());
                                     try {
                                         Thread.sleep(1000);
                                     } catch (InterruptedException ie) {

@@ -12,6 +12,8 @@ export interface Worker {
   cpuCores: number;
   createdAt: string;
   updatedAt: string;
+  approved?: boolean;
+  rejected?: boolean;
 }
 
 export interface Job {
@@ -39,6 +41,8 @@ export interface Task {
   maxRetries: number;
   timeoutSeconds?: number;
   scheduledAt?: string | null;
+  priority?: string;
+  workerId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -112,6 +116,7 @@ export interface JobRequest {
   scheduledTime?: string;
   delaySeconds?: number;
   cronExpression?: string;
+  payload?: string;
 }
 
 export interface ChartDataPoint {
@@ -127,6 +132,7 @@ export interface LogEntry {
   level: 'INFO' | 'WARN' | 'ERROR';
   source: string;
   message: string;
+  eventType?: string;
 }
 
 export interface WorkerMetric {

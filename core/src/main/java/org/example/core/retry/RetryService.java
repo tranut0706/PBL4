@@ -2,16 +2,16 @@ package org.example.core.retry;
 
 import org.example.core.model.Task;
 import org.example.core.model.TaskStatus;
-import org.example.core.scheduler.Scheduler;
+import org.example.core.queue.TaskQueue;
 
 public class RetryService {
 
-    private final Scheduler scheduler;
+    private final TaskQueue taskQueue;
 
     public RetryService(
-            Scheduler scheduler
+            TaskQueue taskQueue
     ) {
-        this.scheduler = scheduler;
+        this.taskQueue = taskQueue;
     }
 
     public boolean retry(Task task) {
@@ -19,7 +19,7 @@ public class RetryService {
         if (!task.canRetry()) {
 
             System.out.println(
-                    "[RETRY] Không thể retry task "
+                    "[RETRY] Cannot retry task "
                             + task.getId()
             );
 
@@ -39,7 +39,7 @@ public class RetryService {
                         + task.getRetryCount()
         );
 
-        scheduler.submit(task);
+        taskQueue.submit(task);
 
         return true;
     }

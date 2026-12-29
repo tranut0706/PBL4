@@ -1,21 +1,21 @@
 import { useState, useEffect } from "react";
 import { motion } from 'framer-motion';
 import { Network, Settings2, Zap, Server } from 'lucide-react';
-import { useWorkers, useStrategy, useUpdateStrategy } from '@/hooks/useDashboard';
+import { useWorkers, useStrategy, useUpdateStrategy, useTaskAttempts } from '@/hooks/useDashboard';
 
-const strategies = ['Round Robin', 'Network Round Robin', 'Least Connection', 'Weighted Round Robin', 'Dynamic Score'];
+const strategies = ['Round Robin', 'Least Connection', 'Weighted Round Robin', 'Dynamic Score'];
 
 export default function LoadBalancingPage() {
   const { data: workers } = useWorkers();
   const { data: serverStrategy } = useStrategy();
   const updateStrategyMutation = useUpdateStrategy();
-  
+  const { data: allAttempts } = useTaskAttempts(); // lấy tất cả task attempts
+
   const [strategy, setStrategy] = useState('Dynamic Score');
-  
-  // Sync state with server
+
   useEffect(() => {
     if (serverStrategy) {
-      setStrategy(serverStrategy);
+      setStrategy(serverStrategy === 'Network Round Robin' ? 'Round Robin' : serverStrategy);
     }
   }, [serverStrategy]);
 
@@ -26,10 +26,20 @@ export default function LoadBalancingPage() {
 
   const activeWorkers = (workers ?? [])
     .filter(worker => worker.status !== 'OFFLINE')
-    .sort((left, right) => {
-      const statusOrder: Record<string, number> = { BUSY: 0, IDLE: 1, STARTING: 2, OFFLINE: 3 };
-      return statusOrder[left.status] - statusOrder[right.status];
+    .sort((a, b) => {
+      const order: Record<string, number> = { BUSY: 0, IDLE: 1, STARTING: 2, OFFLINE: 3 };
+      return order[a.status] - order[b.status];
     });
+
+  // Đếm số task mỗi worker đã xử lý từ allAttempts
+  const taskCountByWorker: Record<string, number> = {};
+  (allAttempts ?? []).forEach(attempt => {
+    const wid = attempt.worker?.workerId;
+    if (wid) {
+      taskCountByWorker[wid] = (taskCountByWorker[wid] ?? 0) + 1;
+    }
+  });
+  const totalTasks = Object.values(taskCountByWorker).reduce((a, b) => a + b, 0);
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
@@ -39,6 +49,7 @@ export default function LoadBalancingPage() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-3">
+        {/* Algorithm Setup */}
         <div className="md:col-span-1 glass-card rounded-xl p-6 h-fit">
           <div className="flex items-center gap-2 mb-6">
             <Settings2 size={20} className="text-blue-500" />
@@ -49,7 +60,7 @@ export default function LoadBalancingPage() {
               <label className="text-sm font-medium text-gray-400">Current Strategy</label>
               <div className="space-y-2">
                 {strategies.map(s => (
-                  <button key={s} 
+                  <button key={s}
                     onClick={() => handleStrategyChange(s)}
                     disabled={updateStrategyMutation.isPending}
                     className={`w-full flex items-center justify-between p-3 rounded-lg border transition-all ${
@@ -67,57 +78,68 @@ export default function LoadBalancingPage() {
                 <Zap size={14} className="text-yellow-500" /> Details
               </h4>
               <p className="text-xs text-gray-400 leading-relaxed">
-                {strategy === 'Dynamic Score' 
-                  ? 'Calculates real-time scores based on CPU, Memory, Latency, and Task load to pick optimal nodes.'
-                  : 'Distributes tasks sequentially according to the selected basic algorithm.'}
+                {strategy === 'Dynamic Score'
+                  ? 'Tính điểm real-time dựa trên CPU, RAM và số task đang chạy để chọn worker tối ưu.'
+                  : strategy === 'Weighted Round Robin'
+                  ? 'Chia task theo vòng tròn có trọng số — worker có weight cao hơn nhận nhiều task hơn.'
+                  : strategy === 'Least Connection'
+                  ? 'Ưu tiên worker đang có ít task đang chạy nhất.'
+                  : 'Chia task tuần tự qua các worker đủ điều kiện, rồi quay lại worker đầu tiên.'}
               </p>
             </div>
           </div>
         </div>
 
+        {/* Current Distribution — hiển thị % task thực tế */}
         <div className="md:col-span-2 glass-card rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-6">
-            <Network size={20} className="text-purple-500" />
-            <h3 className="font-bold text-white">Current Distribution</h3>
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-2">
+              <Network size={20} className="text-purple-500" />
+              <h3 className="font-bold text-white">Phân phối task thực tế</h3>
+            </div>
+            <span className="text-xs text-gray-500">Tổng: {totalTasks} task attempts</span>
           </div>
-          
+
           <div className="space-y-4">
             {activeWorkers.map(worker => {
-              const percentage = worker.status === 'OFFLINE'
-                ? 0
-                : Math.min(100, Math.max(0, worker.cpuUsage ?? 0));
-              
+              const taskCount = taskCountByWorker[worker.workerId] ?? 0;
+              const percentage = totalTasks > 0 ? (taskCount / totalTasks) * 100 : 0;
+
               return (
                 <div key={worker.id} className="p-4 bg-black/20 border border-white/5 rounded-xl">
                   <div className="flex justify-between items-center mb-2">
                     <div className="flex items-center gap-3">
-                      <div className={`w-2 h-2 rounded-full ${worker.status === 'BUSY' ? 'bg-blue-500' : worker.status === 'IDLE' ? 'bg-green-500' : 'bg-gray-500'}`}></div>
+                      <div className={`w-2 h-2 rounded-full ${worker.status === 'BUSY' ? 'bg-blue-500 animate-pulse' : 'bg-green-500'}`}></div>
                       <span className="font-medium text-white flex items-center gap-2">
-                        <Server size={14} className="text-gray-400"/>
+                        <Server size={14} className="text-gray-400" />
                         {worker.workerId}
                       </span>
                     </div>
-                    <span className="text-sm text-gray-400">Weight: {worker.weight}</span>
+                    <div className="flex items-center gap-4 text-sm">
+                      <span className="text-gray-500">Weight: {worker.weight}</span>
+                      <span className="text-purple-400 font-semibold">{taskCount} tasks ({percentage.toFixed(1)}%)</span>
+                    </div>
                   </div>
-                  
                   <div className="flex items-center gap-4">
-                    <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
-                      <motion.div 
+                    <div className="flex-1 h-2.5 bg-gray-800 rounded-full overflow-hidden">
+                      <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: `${percentage}%` }}
-                        transition={{ duration: 1 }}
-                        className={`h-full ${worker.status === 'OFFLINE' ? 'bg-gray-600' : 'bg-purple-500'}`}
+                        transition={{ duration: 0.8 }}
+                        className="h-full bg-purple-500 rounded-full"
                       />
                     </div>
-                    <span className="text-sm font-medium w-12 text-right text-purple-400">{percentage.toFixed(1)}%</span>
+                  </div>
+                  <div className="mt-2 flex gap-6 text-xs text-gray-600">
+                    <span>CPU: <span className="text-gray-400">{(worker.cpuUsage ?? 0).toFixed(1)}%</span></span>
+                    <span>RAM: <span className="text-gray-400">{(worker.memoryUsage ?? 0).toFixed(1)}%</span></span>
+                    <span>Cores: <span className="text-gray-400">{worker.cpuCores ?? '-'}</span></span>
                   </div>
                 </div>
               );
             })}
             {activeWorkers.length === 0 && (
-              <p className="text-sm text-gray-500 text-center py-8">
-                No active workers connected.
-              </p>
+              <p className="text-sm text-gray-500 text-center py-8">Chưa có worker nào kết nối.</p>
             )}
           </div>
         </div>
