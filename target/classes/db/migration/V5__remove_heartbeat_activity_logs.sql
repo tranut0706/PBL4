@@ -1,0 +1,9 @@
+DELETE FROM worker_process_logs
+WHERE line LIKE '[METRICS]%'
+   OR line LIKE '[WORKER] Heartbeat ACK%'
+   OR line LIKE '[WORKER → SCHEDULER] HEARTBEAT|%'
+   OR line LIKE '[WORKER ← SCHEDULER] HEARTBEAT_ACK%';
+
+DELETE FROM system_logs
+WHERE event_type IN ('WORKER_MESSAGE_RECEIVED', 'WORKER_MESSAGE_SENT')
+  AND message LIKE '%HEARTBEAT%';

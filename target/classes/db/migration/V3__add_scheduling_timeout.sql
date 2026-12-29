@@ -1,0 +1,5 @@
+ALTER TABLE tasks ADD COLUMN timeout_seconds INT DEFAULT 60;
+ALTER TABLE tasks ADD COLUMN scheduled_at DATETIME(6) NULL;
+
+ALTER TABLE jobs ADD COLUMN scheduled_at DATETIME(6) NULL;
+ALTER TABLE jobs ADD COLUMN cron_expression VARCHAR(100) NULL;

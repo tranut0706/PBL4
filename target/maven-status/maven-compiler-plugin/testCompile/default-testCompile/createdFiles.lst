@@ -1,0 +1,8 @@
+org\example\backend\CancelPendingTaskTest.class
+org\example\backend\TaskAttemptPersistenceTest.class
+org\example\backend\AttemptNumberTest$FailingWorkerConnection.class
+org\example\backend\AttemptNumberTest$DummyWorkerConnection.class
+org\example\backend\AttemptNumberTest$DummySocket.class
+org\example\backend\AbstractIntegrationTest.class
+org\example\backend\TaskResultPersistenceTest.class
+org\example\backend\AttemptNumberTest.class
